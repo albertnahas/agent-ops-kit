@@ -70,11 +70,14 @@ def registered(path):
     except OSError as e:
         alerts["registry"] = f"The heartbeat can't read the registry, so it treats every loop as registered: {e}"
         return None
-    names, table = set(), False
+    names, table, seen = set(), False, False
     for line in text.splitlines():
-        if line.startswith("## "): table = line[3:].strip() in ("Registry", "Services")
-        elif table and line.startswith("|") and not re.match(r"\|\s*(Loop|Service)\s*\||\|-", line):
+        if line.startswith("## "): table = line[3:].strip() in ("Registry", "Services"); seen |= table
+        elif table and line.startswith("|") and not re.match(r"\|\s*(Loop|Service)\s*\||\|\s*:?-", line, re.I):
             names.add(line.split("|")[1].strip(" `*").lower())
+    if not seen:
+        alerts["registry"] = f"{path.name} has no ## Registry or ## Services table, so the heartbeat treats every loop as registered."
+        return None
     return names
 
 REGISTRY = Path(os.environ.get("AGENT_OPS_REGISTRY", OPS / "REGISTRY.md")).expanduser()
@@ -139,7 +142,7 @@ for loop, rs in sorted(by_loop.items(), key=lambda kv: -cost(kv[1], 30)):
 OPS.mkdir(parents=True, exist_ok=True)
 (OPS / "COSTS.md").write_text(f"# Loop runs and cost\n\nUpdated {now:%Y-%m-%d %H:%M} by heartbeat.py. Cost is Claude's API-equivalent estimate; paid APIs a loop calls are not in it.\n\n" + "\n".join(rows) + "\n")
 (OPS / "ALERTS.md").write_text(f"# Heartbeat alerts\n\nUpdated {now:%Y-%m-%d %H:%M} by heartbeat.py: every alert raised now, sent or held.\n" +
-                               "".join(f"\n## {k}\n\n{v}\n" for k, v in alerts.items()))
+                               "".join(f"\n## {k}\n\n" + "".join(f"> {l}".rstrip() + "\n" for l in v.splitlines()) for k, v in alerts.items()))  # quoted, so a diff line is never a heading
 
 state_file = OPS / "alerts.json"
 state = json.loads(state_file.read_text()) if state_file.exists() else {}

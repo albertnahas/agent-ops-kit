@@ -51,7 +51,7 @@ expect "heartbeat writes COSTS.md" "grep -q '| pricey | 7 | 0 | 0 | \\\$15.00' $
 expect "a run and its check line are one run in COSTS.md" "grep -q '^| fine | 1 |' $AGENT_OPS_DIR/COSTS.md"
 expect "heartbeat logs its own pass line" "tail -1 $AGENT_OPS_DIR/runs.jsonl | grep -q '\"loop\": \"heartbeat\"'"
 expect "an alert is sent once, then held for 3 days" "[ \"\$(bin/heartbeat.py | tail -1 | jq -c .sent)\" = '[]' ]"
-expect "heartbeat writes every alert, sent or held, to ALERTS.md" "grep -q '^## check:broken\$' $AGENT_OPS_DIR/ALERTS.md && grep -q '^## silent:quiet\$' $AGENT_OPS_DIR/ALERTS.md && grep -q \"^Updated \$(date +%F) \" $AGENT_OPS_DIR/ALERTS.md"
+expect "heartbeat writes every alert, sent or held, to ALERTS.md" "grep -q '^## check:broken\$' $AGENT_OPS_DIR/ALERTS.md && grep -q '^> broken: outcome check failed' $AGENT_OPS_DIR/ALERTS.md && grep -q '^## silent:quiet\$' $AGENT_OPS_DIR/ALERTS.md && grep -q \"^Updated \$(date +%F) \" $AGENT_OPS_DIR/ALERTS.md"
 # with a registry, a loop that has no row is retired: no alerts, unless it ran after the registry's last edit
 reg=$(mktemp -d); for d in 9 8 7 6; do echo "{\"loop\":\"gone\",\"date\":\"$(day $d)\",\"check\":\"fail\"}"; echo "{\"loop\":\"kept\",\"date\":\"$(day $d)\",\"check\":\"pass\"}"; done > "$reg/runs.jsonl"
 printf '## Registry\n\n| Loop | Job |\n|---|---|\n| `Kept` | x |\n\n## Services\n\n| Service | Job |\n|---|---|\n| svc | y |\n' > "$reg/REGISTRY.md"
@@ -63,7 +63,9 @@ expect "a run after the registry's last edit with no row is unregistered" "AGENT
 expect "AGENT_OPS_REGISTRY points the heartbeat at another registry" "mv $reg/REGISTRY.md $reg/R.md && AGENT_OPS_DIR=$reg AGENT_OPS_REGISTRY=$reg/R.md bin/heartbeat.py | tail -1 | jq -e '.alerts | index(\"unregistered:stray\")' >/dev/null"
 chmod 000 "$reg/R.md"
 expect "an unreadable registry is an alert, and every loop still alerts" "AGENT_OPS_DIR=$reg AGENT_OPS_REGISTRY=$reg/R.md bin/heartbeat.py | tail -1 | jq -e '.alerts | index(\"registry\") and index(\"check:gone\")' >/dev/null"
-chmod 644 "$reg/R.md"; rm -rf "$reg"
+chmod 644 "$reg/R.md"; printf '# Loops\n\n| Loop |\n|---|\n| kept |\n' > "$reg/R.md"
+expect "a registry with no Registry or Services table is an alert, and every loop still alerts" "AGENT_OPS_DIR=$reg AGENT_OPS_REGISTRY=$reg/R.md bin/heartbeat.py | tail -1 | jq -e '.alerts | index(\"registry\") and index(\"check:gone\")' >/dev/null"
+rm -rf "$reg"
 h=$(mktemp -d); echo "{\"loop\":\"x\",\"date\":\"$(day 1)\",\"check\":\"fail\"}" > "$h/runs.jsonl"; AGENT_OPS_DIR=$h bin/heartbeat.py >/dev/null
 echo "{\"loop\":\"x\",\"date\":\"$(day 0)\",\"check\":\"fail\"}" >> "$h/runs.jsonl"
 expect "a check failing again the next day is held too" "[ \"\$(AGENT_OPS_DIR=$h bin/heartbeat.py | tail -1 | jq -c .sent)\" = '[]' ]"; rm -rf "$h"
