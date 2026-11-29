@@ -1,6 +1,6 @@
 # Orders: myapp-growth
 
-Supervisor: myapp-daily-ops, Mondays. The loop reads this right after its charter, whose `mission` blocks outrank every line here. It adds lines only for tests it starts itself and closes its own; for anything else it writes an Orders request in its report.
+Parent: myapp-daily-ops, Mondays. The loop reads this right after its charter, whose `mission` blocks outrank every line here. It adds lines only for tests it starts itself and closes its own; for anything else it writes an Orders request in its report.
 
 | Order | Moves | Stop rule | Read date |
 |---|---|---|---|
