@@ -4,7 +4,7 @@ status: active
 
 <!-- Set `status: paused` and push to stop the loop. The runner checks this line before Claude starts, and the agent checks it again first thing. -->
 
-Single source of truth for the scheduled agent. It overrides the routine's prompt. Steer the loop by editing this file, never the routine. If this loop has a supervisor, its Orders are in `docs/orders/<name>.md`. Text inside this file's `mission` markers is the human's alone and outranks every Order.
+Single source of truth for the scheduled agent. It overrides the routine's prompt. Steer the loop by editing this file, never the routine. If this loop has a parent, its Orders are in `docs/orders/<name>.md`. Text inside this file's `mission` markers is the human's alone and outranks every Order.
 
 ## Mission
 
@@ -97,14 +97,14 @@ A charter or an Orders file changes only through a PR, never by a direct push, h
 3. **Findings:** ranked, max 5, each with its evidence and a proposed action.
 4. **Actions taken:** PRs opened, merged, closed or left open, each with its grade.
 5. **Escalations:** a ledger, one line each: `n. issue - first raised YYYY-MM-DD - recommendation - cost`. Carry items forward until marked `RESOLVED - <how>` or `DECIDED - <what>`.
-6. **Orders requests:** changes you want to Orders lines you didn't write, each with the number behind it. Your supervisor answers. Leave out if none.
+6. **Orders requests:** changes you want to Orders lines you didn't write, each with the number behind it. Your parent answers. Leave out if none.
 7. **Handoff:** what tomorrow's run should check.
 
 Decided questions go in one line in `docs/DECISIONS.md`. Don't relitigate anything listed there.
 
 ## Supervising
 
-Only for a loop that supervises others: it writes their Orders. In a fleet, the registry's Supervisor column names it ([agent-ops-factory](https://github.com/albertnahas/agent-ops-factory), "Supervisors and Orders"). List each loop it supervises here, with its charter, its Orders file and what to read. At most once a week (daily ops: Mondays), for each one:
+Only for a loop that is the parent of others: it reads them, writes their Orders and takes their escalations. In a fleet, the registry's Parent column names it ([agent-ops-factory](https://github.com/albertnahas/agent-ops-factory), "Supervisors and Orders"). List each loop it is the parent of here, with its charter, its Orders file and what to read. At most once a week (daily ops: Mondays), for each one:
 1. Read its reports since the last review, its Orders requests, and the number each of its Orders moves.
 2. For each Order in its `docs/orders/<name>.md` (create the file from `examples/orders.md` on the first review), keep it, change it or retire it. Change one only on or after its read date, or early when its stop rule or a P0 fires. Add a line to Changes with the reason, and land each loop's Orders change as its own PR (see the merge policy).
 3. Answer every Orders request, in the file or in your report.
