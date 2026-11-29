@@ -63,13 +63,18 @@ median = lambda xs: sorted(xs)[len(xs) // 2]
 crashed = lambda r: r.get("subtype") != "success" or bool(r.get("exit") or r.get("is_error"))  # a crash can still say success
 
 def registered(path):
-    """The names in the registry's Registry and Services tables, ignoring case, or None when there's no registry."""
+    """The names in the registry's Registry and Services tables, plain and ignoring case, or None when there's no
+    registry, or it can't be read (with an alert, so every loop keeps alerting)."""
     if not path.is_file(): return None
+    try: text = path.read_text(errors="replace")
+    except OSError as e:
+        alerts["registry"] = f"The heartbeat can't read the registry, so it treats every loop as registered: {e}"
+        return None
     names, table = set(), False
-    for line in path.read_text(errors="replace").splitlines():
+    for line in text.splitlines():
         if line.startswith("## "): table = line[3:].strip() in ("Registry", "Services")
         elif table and line.startswith("|") and not re.match(r"\|\s*(Loop|Service)\s*\||\|-", line):
-            names.add(line.split("|")[1].strip().lower())
+            names.add(line.split("|")[1].strip(" `*").lower())
     return names
 
 REGISTRY = Path(os.environ.get("AGENT_OPS_REGISTRY", OPS / "REGISTRY.md")).expanduser()

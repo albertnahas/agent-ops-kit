@@ -54,14 +54,16 @@ expect "an alert is sent once, then held for 3 days" "[ \"\$(bin/heartbeat.py | 
 expect "heartbeat writes every alert, sent or held, to ALERTS.md" "grep -q '^## check:broken\$' $AGENT_OPS_DIR/ALERTS.md && grep -q '^## silent:quiet\$' $AGENT_OPS_DIR/ALERTS.md && grep -q \"^Updated \$(date +%F) \" $AGENT_OPS_DIR/ALERTS.md"
 # with a registry, a loop that has no row is retired: no alerts, unless it ran after the registry's last edit
 reg=$(mktemp -d); for d in 9 8 7 6; do echo "{\"loop\":\"gone\",\"date\":\"$(day $d)\",\"check\":\"fail\"}"; echo "{\"loop\":\"kept\",\"date\":\"$(day $d)\",\"check\":\"pass\"}"; done > "$reg/runs.jsonl"
-printf '## Registry\n\n| Loop | Job |\n|---|---|\n| Kept | x |\n\n## Services\n\n| Service | Job |\n|---|---|\n| svc | y |\n' > "$reg/REGISTRY.md"
+printf '## Registry\n\n| Loop | Job |\n|---|---|\n| `Kept` | x |\n\n## Services\n\n| Service | Job |\n|---|---|\n| svc | y |\n' > "$reg/REGISTRY.md"
 o=$(AGENT_OPS_DIR=$reg bin/heartbeat.py | tail -1)
 expect "a loop retired from the registry neither fails nor goes silent" "! jq -e '.alerts | any(endswith(\":gone\"))' <<<'$o' >/dev/null"
-expect "a registered loop still alerts, matched ignoring case" "jq -e '.alerts | index(\"silent:kept\")' <<<'$o' >/dev/null"
+expect "a registered loop still alerts, matched ignoring case and backticks" "jq -e '.alerts | index(\"silent:kept\")' <<<'$o' >/dev/null"
 echo "{\"loop\":\"stray\",\"date\":\"$(date +%FT%T)\",\"check\":\"pass\"}" >> "$reg/runs.jsonl"; python3 -c 'import os, sys, time; os.utime(sys.argv[1], (time.time() - 2 * 86400,) * 2)' "$reg/REGISTRY.md"  # edited after gone's runs, before stray's
 expect "a run after the registry's last edit with no row is unregistered" "AGENT_OPS_DIR=$reg bin/heartbeat.py | tail -1 | jq -e '.alerts | index(\"unregistered:stray\") and (index(\"unregistered:gone\") | not)' >/dev/null"
 expect "AGENT_OPS_REGISTRY points the heartbeat at another registry" "mv $reg/REGISTRY.md $reg/R.md && AGENT_OPS_DIR=$reg AGENT_OPS_REGISTRY=$reg/R.md bin/heartbeat.py | tail -1 | jq -e '.alerts | index(\"unregistered:stray\")' >/dev/null"
-rm -rf "$reg"
+chmod 000 "$reg/R.md"
+expect "an unreadable registry is an alert, and every loop still alerts" "AGENT_OPS_DIR=$reg AGENT_OPS_REGISTRY=$reg/R.md bin/heartbeat.py | tail -1 | jq -e '.alerts | index(\"registry\") and index(\"check:gone\")' >/dev/null"
+chmod 644 "$reg/R.md"; rm -rf "$reg"
 h=$(mktemp -d); echo "{\"loop\":\"x\",\"date\":\"$(day 1)\",\"check\":\"fail\"}" > "$h/runs.jsonl"; AGENT_OPS_DIR=$h bin/heartbeat.py >/dev/null
 echo "{\"loop\":\"x\",\"date\":\"$(day 0)\",\"check\":\"fail\"}" >> "$h/runs.jsonl"
 expect "a check failing again the next day is held too" "[ \"\$(AGENT_OPS_DIR=$h bin/heartbeat.py | tail -1 | jq -c .sent)\" = '[]' ]"; rm -rf "$h"
