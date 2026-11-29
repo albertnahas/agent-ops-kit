@@ -6,6 +6,8 @@
 # which the agent usually works around without saying so; session ties the line to its transcript.
 # Loop name: $OPS_LOOP, else the launchd label (a shell sees 0, or its app's own application.<app>.<pid> name, so neither counts),
 # else adhoc: a run by hand is no loop, and the heartbeat counts its cost without alerting on it.
+# Every run is also asked for its 1%: one line naming what slowed it down or went wrong and what would fix it, logged as
+# `friction`. The loop only reports it; a separate improver decides whether to act, and a script judges the change.
 OPS="${AGENT_OPS_DIR:-$HOME/.agent-ops}"; mkdir -p "$OPS"
 LOOP="${OPS_LOOP:-$XPC_SERVICE_NAME}"; [[ "$LOOP" =~ ^(0?|application\..*)$ ]] && LOOP=adhoc
 args=(); skip=0
@@ -15,10 +17,12 @@ for a in "$@"; do
   args+=("$a")
 done
 start=$(date +%s)
-out=$(claude "${args[@]}" --output-format json); code=$?
+ONE_PCT='End your final message with one plain line that starts "1%:" and names the one thing that slowed this run down or went wrong, and what would fix it. Only report it: never change your own instructions to fix it.'
+out=$(claude "${args[@]}" --append-system-prompt "$ONE_PCT" --output-format json); code=$?
 [ -s "$OPS/runs.jsonl" ] && [ -n "$(tail -c1 "$OPS/runs.jsonl")" ] && echo >> "$OPS/runs.jsonl"  # never glue onto a cut line
 [ -n "$out" ] && jq -c --arg loop "$LOOP" --arg d "$(date +%FT%T)" --argjson secs $(( $(date +%s) - start )) --argjson exit $code \
-  '{loop:$loop,date:$d,secs:$secs,exit:$exit,subtype,is_error,denials:(.permission_denials|length),session:.session_id,turns:.num_turns,cost:.total_cost_usd,tokens_in:(.usage.input_tokens+.usage.cache_read_input_tokens+.usage.cache_creation_input_tokens),tokens_out:.usage.output_tokens}' \
+  '{loop:$loop,date:$d,secs:$secs,exit:$exit,subtype,is_error,denials:(.permission_denials|length),session:.session_id,turns:.num_turns,cost:.total_cost_usd,tokens_in:(.usage.input_tokens+.usage.cache_read_input_tokens+.usage.cache_creation_input_tokens),tokens_out:.usage.output_tokens}
+   + ([.result // "" | strings | splits("\n") | select(test("^[\\s*]*1%:"))] | last | if . then {friction: sub("^[\\s*]*1%:[\\s*]*"; "")[:300]} else {} end)' \
   <<<"$out" >>"$OPS/runs.jsonl" 2>/dev/null \
   || jq -cn --arg loop "$LOOP" --arg d "$(date +%FT%T)" --argjson exit $code '{loop:$loop,date:$d,exit:$exit,subtype:"no_json"}' >>"$OPS/runs.jsonl"
 jq -r '.result // empty' <<<"$out" 2>/dev/null || printf '%s\n' "$out"
