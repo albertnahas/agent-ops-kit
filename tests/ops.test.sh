@@ -51,6 +51,21 @@ expect "heartbeat writes COSTS.md" "grep -q '| pricey | 7 | 0 | 0 | \\\$15.00' $
 expect "a run and its check line are one run in COSTS.md" "grep -q '^| fine | 1 |' $AGENT_OPS_DIR/COSTS.md"
 expect "heartbeat logs its own pass line" "tail -1 $AGENT_OPS_DIR/runs.jsonl | grep -q '\"loop\": \"heartbeat\"'"
 expect "an alert is sent once, then held for 3 days" "[ \"\$(bin/heartbeat.py | tail -1 | jq -c .sent)\" = '[]' ]"
+expect "heartbeat writes every alert, sent or held, to ALERTS.md" "grep -q '^## check:broken\$' $AGENT_OPS_DIR/ALERTS.md && grep -q '^> broken: outcome check failed' $AGENT_OPS_DIR/ALERTS.md && grep -q '^## silent:quiet\$' $AGENT_OPS_DIR/ALERTS.md && grep -q \"^Updated \$(date +%F) \" $AGENT_OPS_DIR/ALERTS.md"
+# with a registry, a loop that has no row is retired: no alerts, unless it ran after the registry's last edit
+reg=$(mktemp -d); for d in 9 8 7 6; do echo "{\"loop\":\"gone\",\"date\":\"$(day $d)\",\"check\":\"fail\"}"; echo "{\"loop\":\"kept\",\"date\":\"$(day $d)\",\"check\":\"pass\"}"; done > "$reg/runs.jsonl"
+printf '## Registry\n\n| Loop | Job |\n|---|---|\n| `Kept` | x |\n\n## Services\n\n| Service | Job |\n|---|---|\n| svc | y |\n' > "$reg/REGISTRY.md"
+o=$(AGENT_OPS_DIR=$reg bin/heartbeat.py | tail -1)
+expect "a loop retired from the registry neither fails nor goes silent" "! jq -e '.alerts | any(endswith(\":gone\"))' <<<'$o' >/dev/null"
+expect "a registered loop still alerts, matched ignoring case and backticks" "jq -e '.alerts | index(\"silent:kept\")' <<<'$o' >/dev/null"
+echo "{\"loop\":\"stray\",\"date\":\"$(date +%FT%T)\",\"check\":\"pass\"}" >> "$reg/runs.jsonl"; python3 -c 'import os, sys, time; os.utime(sys.argv[1], (time.time() - 2 * 86400,) * 2)' "$reg/REGISTRY.md"  # edited after gone's runs, before stray's
+expect "a run after the registry's last edit with no row is unregistered" "AGENT_OPS_DIR=$reg bin/heartbeat.py | tail -1 | jq -e '.alerts | index(\"unregistered:stray\") and (index(\"unregistered:gone\") | not)' >/dev/null"
+expect "AGENT_OPS_REGISTRY points the heartbeat at another registry" "mv $reg/REGISTRY.md $reg/R.md && AGENT_OPS_DIR=$reg AGENT_OPS_REGISTRY=$reg/R.md bin/heartbeat.py | tail -1 | jq -e '.alerts | index(\"unregistered:stray\")' >/dev/null"
+chmod 000 "$reg/R.md"
+expect "an unreadable registry is an alert, and every loop still alerts" "AGENT_OPS_DIR=$reg AGENT_OPS_REGISTRY=$reg/R.md bin/heartbeat.py | tail -1 | jq -e '.alerts | index(\"registry\") and index(\"check:gone\")' >/dev/null"
+chmod 644 "$reg/R.md"; printf '# Loops\n\n| Loop |\n|---|\n| kept |\n' > "$reg/R.md"
+expect "a registry with no Registry or Services table is an alert, and every loop still alerts" "AGENT_OPS_DIR=$reg AGENT_OPS_REGISTRY=$reg/R.md bin/heartbeat.py | tail -1 | jq -e '.alerts | index(\"registry\") and index(\"check:gone\")' >/dev/null"
+rm -rf "$reg"
 h=$(mktemp -d); echo "{\"loop\":\"x\",\"date\":\"$(day 1)\",\"check\":\"fail\"}" > "$h/runs.jsonl"; AGENT_OPS_DIR=$h bin/heartbeat.py >/dev/null
 echo "{\"loop\":\"x\",\"date\":\"$(day 0)\",\"check\":\"fail\"}" >> "$h/runs.jsonl"
 expect "a check failing again the next day is held too" "[ \"\$(AGENT_OPS_DIR=$h bin/heartbeat.py | tail -1 | jq -c .sent)\" = '[]' ]"; rm -rf "$h"
@@ -105,14 +120,14 @@ AGENT_OPS_DIR="$r/a" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t
 expect "two writers' ledger lines merge and push" "g2 $r/a fetch -q && [ \$(g2 $r/a show origin/HEAD:runs.jsonl | grep -c '\"loop\"') = 3 ] && ! grep -q '<<<<' $r/a/runs.jsonl"
 echo '{}' > "$r/a/missions.json"; g2 "$r/a" add missions.json; g2 "$r/a" commit -qm m; g2 "$r/a" push -q origin HEAD; echo '{"x":1}' > "$r/a/missions.json"; mkdir "$r/a/fleet"; echo page > "$r/a/fleet/dashboard.html"
 g2 "$r/b" pull -q; echo remote > "$r/b/note.md"; g2 "$r/b" add note.md; g2 "$r/b" commit -qm b2; g2 "$r/b" push -q origin HEAD
-expect "heartbeat commits only the ledger and COSTS.md, and syncs past other local edits" "AGENT_OPS_DIR=$r/a GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t bin/heartbeat.py >/dev/null && g2 $r/a fetch -q && [ \"\$(g2 $r/a diff --name-only HEAD~1 HEAD | sort | tr '\\n' ' ')\" = 'COSTS.md runs.jsonl ' ] && [ \"\$(g2 $r/a status --porcelain)\" = \"\$(printf ' M missions.json\\n?? alerts.json\\n?? fleet/')\" ] && [ \$(g2 $r/a rev-parse HEAD) = \$(g2 $r/a rev-parse origin/HEAD) ]"
+expect "heartbeat commits only the ledger, COSTS.md and ALERTS.md, and syncs past other local edits" "AGENT_OPS_DIR=$r/a GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t bin/heartbeat.py >/dev/null && g2 $r/a fetch -q && [ \"\$(g2 $r/a diff --name-only HEAD~1 HEAD | sort | tr '\\n' ' ')\" = 'ALERTS.md COSTS.md runs.jsonl ' ] && [ \"\$(g2 $r/a status --porcelain)\" = \"\$(printf ' M missions.json\\n?? alerts.json\\n?? fleet/')\" ] && [ \$(g2 $r/a rev-parse HEAD) = \$(g2 $r/a rev-parse origin/HEAD) ]"
 g2 "$r/b" pull -q; echo '{"b":1}' > "$r/b/missions.json"; g2 "$r/b" commit -qam b3; g2 "$r/b" push -q origin HEAD
 expect "local edits that clash with the remote fail the sync and stay as they were" "AGENT_OPS_DIR=$r/a GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t bin/heartbeat.py >/dev/null; tail -1 $r/a/runs.jsonl | grep -q 'clash with the remote' && [ \"\$(cat $r/a/missions.json)\" = '{\"x\":1}' ] && [ -z \"\$(g2 $r/a ls-files -u)\$(g2 $r/a stash list)\" ]"
 mkdir -p "$r/a/inner/.git"; echo '{"loop":"i","date":"2026-11-01T11:00:00","check":"pass"}' > "$r/a/inner/runs.jsonl"; head=$(g2 "$r/a" rev-parse HEAD)
 expect "an empty .git inside never commits the enclosing repo" "AGENT_OPS_DIR=$r/a/inner bin/heartbeat.py >/dev/null && [ \$(g2 $r/a rev-parse HEAD) = $head ]"
 mkdir "$r/c" && git init -q --bare "$r/c/o.git" && git clone -q "$r/c/o.git" "$r/c/w" 2>/dev/null && mkdir "$r/c/w/heartbeat.d"
 printf '#!/bin/sh\necho made > "$AGENT_OPS_DIR/EXTRA.md"; echo "{\\"alerts\\": {}, \\"commit\\": [\\"EXTRA.md\\", \\"GONE.md\\"]}"\n' > "$r/c/w/heartbeat.d/board"; chmod +x "$r/c/w/heartbeat.d/board"
-expect "the sync commits the files a hook names" "AGENT_OPS_DIR=$r/c/w GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t bin/heartbeat.py >/dev/null && [ \"\$(g2 $r/c/w show --name-only --format= HEAD | sort | tr '\\n' ' ')\" = 'COSTS.md EXTRA.md runs.jsonl ' ]"
+expect "the sync commits the files a hook names" "AGENT_OPS_DIR=$r/c/w GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t bin/heartbeat.py >/dev/null && [ \"\$(g2 $r/c/w show --name-only --format= HEAD | sort | tr '\\n' ' ')\" = 'ALERTS.md COSTS.md EXTRA.md runs.jsonl ' ]"
 rm -rf "$r"
 
 # mission-guard: bless what's on the default branch (master here, to prove it isn't assumed), then catch drift

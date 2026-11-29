@@ -6,11 +6,13 @@ Reads $AGENT_OPS_DIR/runs.jsonl (written by claude-run and ops-check) and alerts
 - went silent: no run for twice its usual gap
 - cost over 3x its median on the last run
 Runs logged as adhoc (claude-run or ops-check with no loop name) are no loop: they count in COSTS.md and never alert.
+With a registry ($AGENT_OPS_REGISTRY, default $AGENT_OPS_DIR/REGISTRY.md), a loop with no row in its Registry or Services
+table is retired: it never alerts, unless it ran after the registry's last edit, which is an unregistered alert.
 Also runs bin/mission-guard check and alerts when a blessed charter's marked blocks drifted.
-Writes COSTS.md, sends each alert at most every 3 days through $AGENT_OPS_NOTIFY (a command
+Writes COSTS.md and ALERTS.md (every alert raised now, for the chief of staff, which runs after it), sends each alert at most every 3 days through $AGENT_OPS_NOTIFY (a command
 called with a subject and a body; unset, it prints them), then logs its own line: pass, or fail
 when the notifier failed. If $AGENT_OPS_DIR is itself a git repo with a remote, it commits
-runs.jsonl, COSTS.md and what hooks name, nothing else, and pushes (runs.jsonl merges as a union, so two writers
+runs.jsonl, COSTS.md, ALERTS.md and what hooks name, nothing else, and pushes (runs.jsonl merges as a union, so two writers
 never conflict), so a second watchman in the cloud can check that line is fresh
 (examples/heartbeat-watch-prompt.md); a failed sync logs a fail line and leaves local edits as they were.
 The sync holds .git/ops-git.lock (flock), waiting up to 3 minutes for whoever has it.
@@ -60,8 +62,32 @@ for r in runs:
 median = lambda xs: sorted(xs)[len(xs) // 2]
 crashed = lambda r: r.get("subtype") != "success" or bool(r.get("exit") or r.get("is_error"))  # a crash can still say success
 
+def registered(path):
+    """The names in the registry's Registry and Services tables, plain and ignoring case, or None when there's no
+    registry, or it can't be read (with an alert, so every loop keeps alerting)."""
+    if not path.is_file(): return None
+    try: text = path.read_text(errors="replace")
+    except OSError as e:
+        alerts["registry"] = f"The heartbeat can't read the registry, so it treats every loop as registered: {e}"
+        return None
+    names, table, seen = set(), False, False
+    for line in text.splitlines():
+        if line.startswith("## "): table = line[3:].strip() in ("Registry", "Services"); seen |= table
+        elif table and line.startswith("|") and not re.match(r"\|\s*(Loop|Service)\s*\||\|\s*:?-", line, re.I):
+            names.add(line.split("|")[1].strip(" `*").lower())
+    if not seen:
+        alerts["registry"] = f"{path.name} has no ## Registry or ## Services table, so the heartbeat treats every loop as registered."
+        return None
+    return names
+
+REGISTRY = Path(os.environ.get("AGENT_OPS_REGISTRY", OPS / "REGISTRY.md")).expanduser()
+known = registered(REGISTRY)
 for loop, rs in by_loop.items():
     if loop == "adhoc": continue
+    if known is not None and loop.lower() not in known:  # retired, or never registered: only a run after the registry's last edit is news
+        if rs[-1]["at"].timestamp() > REGISTRY.stat().st_mtime:
+            alerts[f"unregistered:{loop}"] = f"{loop} ran at {rs[-1]['at']:%d %b %H:%M} but has no row in {REGISTRY.name}: add one, or stop it."
+        continue
     checks = [r for r in rs if "check" in r]
     claude = [r for r in rs if "check" not in r]
     if checks and checks[-1]["check"] != "pass":
@@ -104,6 +130,7 @@ for path in sorted(p for p in (OPS / "heartbeat.d").glob("*") if p.is_file() and
     res, why = hook(path)
     if res: alerts, commit = res[0], commit + res[1]
     else: alerts[f"hook:{path.name}"] = f"The heartbeat hook {path.name} failed, so its checks didn't run: {why}"
+commit.append("ALERTS.md")
 
 since = lambda days: now - dt.timedelta(days=days)
 cost = lambda rs, days: sum(r.get("cost") or 0 for r in rs if "check" not in r and r["at"] >= since(days))
@@ -114,6 +141,8 @@ for loop, rs in sorted(by_loop.items(), key=lambda kv: -cost(kv[1], 30)):
     rows.append(f"| {loop} | {sum('check' not in r for r in week)} | {sum(map(failed, week))} | {sum(r.get('denials') or 0 for r in week)} | ${cost(rs, 7):.2f} | ${cost(rs, 30):.2f} | {rs[-1]['at']:%Y-%m-%dT%H:%M} |")
 OPS.mkdir(parents=True, exist_ok=True)
 (OPS / "COSTS.md").write_text(f"# Loop runs and cost\n\nUpdated {now:%Y-%m-%d %H:%M} by heartbeat.py. Cost is Claude's API-equivalent estimate; paid APIs a loop calls are not in it.\n\n" + "\n".join(rows) + "\n")
+(OPS / "ALERTS.md").write_text(f"# Heartbeat alerts\n\nUpdated {now:%Y-%m-%d %H:%M} by heartbeat.py: every alert raised now, sent or held.\n" +
+                               "".join(f"\n## {k}\n\n" + "".join(f"> {l}".rstrip() + "\n" for l in v.splitlines()) for k, v in alerts.items()))  # quoted, so a diff line is never a heading
 
 state_file = OPS / "alerts.json"
 state = json.loads(state_file.read_text()) if state_file.exists() else {}
