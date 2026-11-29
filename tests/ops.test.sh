@@ -30,12 +30,15 @@ cat > "$stub/claude" <<EOF
 #!/bin/sh
 echo "\$*" > "$AGENT_OPS_DIR/args"
 cat <<'J'
-{"result":"Done.\\n1%: an early guess\\n**1%:** the fetch timed out twice; cache the page","subtype":"success","is_error":false}
+{"result":"Done.\\n1%: an early guess\\n**1%: the fetch timed out twice; cache the page**","subtype":"success","is_error":false}
 J
 EOF
 PATH="$stub:$PATH" OPS_LOOP=rubbed bin/claude-run -p hi >/dev/null 2>&1
 expect "claude-run asks every run for its 1% line" "grep -q -- '--append-system-prompt End your final message with one plain line that starts \"1%:\"' $AGENT_OPS_DIR/args"
-expect "claude-run logs the last 1% line as friction, its label and bold stripped" "grep '\"loop\":\"rubbed\"' $AGENT_OPS_DIR/runs.jsonl | jq -e '.friction == \"the fetch timed out twice; cache the page\"' >/dev/null"
+expect "claude-run logs the last 1% line as friction, its label and the bold around it stripped" "grep '\"loop\":\"rubbed\"' $AGENT_OPS_DIR/runs.jsonl | jq -e '.friction == \"the fetch timed out twice; cache the page\"' >/dev/null"
+printf '#!/bin/sh\nprintf %%s '"'"'{"result":"Done.\\n1%%: ","subtype":"success","is_error":false}'"'"'\n' > "$stub/claude"
+PATH="$stub:$PATH" OPS_LOOP=blank bin/claude-run -p hi >/dev/null 2>&1
+expect "an empty 1% line logs no friction" "grep '\"loop\":\"blank\"' $AGENT_OPS_DIR/runs.jsonl | jq -e '.subtype == \"success\" and (has(\"friction\") | not)' >/dev/null"
 expect "a run with no 1% line logs no friction" "grep '\"loop\":\"limited\"' $AGENT_OPS_DIR/runs.jsonl | jq -e 'has(\"friction\") | not' >/dev/null"
 expect "ops-check fails a passing check after a crashed Claude run, and says so" "! bin/ops-check -l limited -- echo report ok >/dev/null && grep '\"loop\":\"limited\"' $AGENT_OPS_DIR/runs.jsonl | tail -1 | jq -e '.check == \"fail\" and (.detail | test(\"claude run at .* crashed \\\\(exit 1\\\\)\"))' >/dev/null"
 bin/ops-check -l limited -- echo report ok >/dev/null
