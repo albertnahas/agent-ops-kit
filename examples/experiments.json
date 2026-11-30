@@ -1,0 +1,9 @@
+{
+  "bets_per_memo": 3,
+  "bet_test_days": 14,
+  "bet_read_max_days": 35,
+  "trials_running": 2,
+  "trial_max_pct": 50,
+  "trial_max_days": 21,
+  "funnel_tests_running": 2
+}

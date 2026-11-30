@@ -152,7 +152,7 @@ The support agent comes later. It needs a product with a ticket table and a depl
 | `scripts/night-summary.sh` | What merged, closed and escalated overnight, plus any reverts. |
 | `scripts/loop-stats.sh` | Your track record as JSON: commits and merged PRs per month, reverts, escalations. Publish it. |
 | `tests/` | Feeds known commands to both hooks, and fixture ledgers to `ops-check` and the heartbeat. `new-loop.test.sh` scaffolds loops in a sandbox and fails unless they bless, pass their own check and pass the factory's `fleet.py --check`. |
-| `examples/` | A crontab, cloud task prompts for the loop and the cloud watcher, a GitHub Actions workflow that grades in CI, one that runs the mission guard as a required check, and the support agent. |
+| `examples/` | A crontab, cloud task prompts for the loop and the cloud watcher, a GitHub Actions workflow that grades in CI, one that runs the mission guard as a required check, and the support agent.. `experiments.json` holds the fleet's default experiment settings: copy it to a product's `docs/` when it gets a strategy loop (keys in the factory playbook, Bets) |
 
 ## Limits, honestly
 
