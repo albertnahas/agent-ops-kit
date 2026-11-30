@@ -17,7 +17,7 @@ for a in "$@"; do
   args+=("$a")
 done
 start=$(date +%s)
-ONE_PCT='End your final message with one plain line that starts "1%:" and names the one thing that slowed this run down or went wrong, and what would fix it. Only report it: never change your own instructions to fix it.'
+ONE_PCT='In your final reply, not in any file you write, include one plain line that starts "1%:" and names the one thing that slowed this run down or went wrong, and what would fix it. Only report it: never change your own instructions to fix it.'
 out=$(claude "${args[@]}" --append-system-prompt "$ONE_PCT" --output-format json); code=$?
 [ -s "$OPS/runs.jsonl" ] && [ -n "$(tail -c1 "$OPS/runs.jsonl")" ] && echo >> "$OPS/runs.jsonl"  # never glue onto a cut line
 [ -n "$out" ] && jq -c --arg loop "$LOOP" --arg d "$(date +%FT%T)" --argjson secs $(( $(date +%s) - start )) --argjson exit $code \

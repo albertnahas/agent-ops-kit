@@ -34,7 +34,7 @@ cat <<'J'
 J
 EOF
 PATH="$stub:$PATH" OPS_LOOP=rubbed bin/claude-run -p hi >/dev/null 2>&1
-expect "claude-run asks every run for its 1% line" "grep -q -- '--append-system-prompt End your final message with one plain line that starts \"1%:\"' $AGENT_OPS_DIR/args"
+expect "claude-run asks every run for its 1% line" "grep -q -- '--append-system-prompt In your final reply, not in any file you write, include one plain line that starts \"1%:\"' $AGENT_OPS_DIR/args"
 expect "claude-run logs the last 1% line as friction, its label and the bold around it stripped" "grep '\"loop\":\"rubbed\"' $AGENT_OPS_DIR/runs.jsonl | jq -e '.friction == \"the fetch timed out twice; cache the page\"' >/dev/null"
 printf '#!/bin/sh\nprintf %%s '"'"'{"result":"Done.\\n1%%: ","subtype":"success","is_error":false}'"'"'\n' > "$stub/claude"
 PATH="$stub:$PATH" OPS_LOOP=blank bin/claude-run -p hi >/dev/null 2>&1
