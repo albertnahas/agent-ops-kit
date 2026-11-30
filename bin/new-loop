@@ -117,11 +117,12 @@ def fill(template, a, charter):
 
 
 def orders(template, a):
-    """examples/orders.md for this loop: its parent, no Orders yet, one Changes line."""
-    who = f"{a.parent}, Mondays" if a.parent != "you" else "you"
+    """examples/orders.md for this loop: its parent, no Orders yet, a Next check of today, one Changes line."""
+    who = f"{a.parent}, at the checkpoints it picks" if a.parent != "you" else "you"
     text = re.sub(r"^# Orders: .*$", f"# Orders: {a.name}", template, count=1, flags=re.M)
     text = re.sub(r"^Parent: [^.]*", f"Parent: {who}", text, count=1, flags=re.M)
     text = re.sub(r"(\|---.*\n)(\|.*\n)+", r"\1", text, count=1)
+    text = re.sub(r"^Next check: .*$", f"Next check: {dt.date.today()}", text, count=1, flags=re.M)  # its parent's first review
     return text.split("date | why | by")[0] + f"date | why | by\n{dt.date.today()} | first Orders, from new-loop | you\n"
 
 
