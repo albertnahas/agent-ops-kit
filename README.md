@@ -65,7 +65,7 @@ One real loop, start to finish, on a Mac. The example is `readme-links`: each mo
     launchctl bootout gui/$(id -u)/com.agent-ops.readme-links; rm ~/Library/LaunchAgents/com.agent-ops.readme-links.plist
     ```
 
-Then read every report and grade for the first week, as [Start a loop](#start-a-loop) says.
+Then read every report and grade until you trust them, as [Start a loop](#start-a-loop) says.
 
 ## What's inside
 
@@ -99,7 +99,7 @@ Then, in the repo you want a loop on, run `/agent-ops-kit:new-loop`, or just ask
 
 To change a loop later, run `/agent-ops-kit:new-loop edit <loop>`. Each change goes the way it should: an Orders PR, a founder PR for anything in a mission block, the status line for a pause, `new-loop --reschedule` for a move, or retirement.
 
-The skill dry runs the check, then leaves three steps to you: merge the PR, bless the charter at your own terminal, and say yes to the schedule. Watch the first week. Read every report and every grade before you trust it.
+The skill dry runs the check, then leaves three steps to you: merge the PR, bless the charter at your own terminal, and say yes to the schedule. Read every report and every grade until you trust it, and put the day you'll decide that on your queue when you start.
 
 Protect main if your plan allows it. The guard hook is a speed bump. Branch protection is the wall.
 
