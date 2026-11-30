@@ -40,6 +40,21 @@ printf '#!/bin/sh\nprintf %%s '"'"'{"result":"Done.\\n1%%: ","subtype":"success"
 PATH="$stub:$PATH" OPS_LOOP=blank bin/claude-run -p hi >/dev/null 2>&1
 expect "an empty 1% line logs no friction" "grep '\"loop\":\"blank\"' $AGENT_OPS_DIR/runs.jsonl | jq -e '.subtype == \"success\" and (has(\"friction\") | not)' >/dev/null"
 expect "a run with no 1% line logs no friction" "grep '\"loop\":\"limited\"' $AGENT_OPS_DIR/runs.jsonl | jq -e 'has(\"friction\") | not' >/dev/null"
+# why a run failed: the real limit text of 29 Nov 2026 at its real end (10:40:10) resets at 11:00 that day, local time in any timezone
+said() {  # text, run end (local time): the reason fields of the line claude-run logs
+  jq -n --arg r "$1" '{result:$r,subtype:"success",is_error:true,session_id:"s-2",num_turns:3,total_cost_usd:1.5}' > "$stub/said.json"
+  printf '#!/bin/sh\ncat %s\nexit 1\n' "$stub/said.json" > "$stub/claude"
+  PATH="$stub:$PATH" OPS_LOOP=said AGENT_OPS_NOW=$(python3 -c 'import sys, datetime; print(int(datetime.datetime.fromisoformat(sys.argv[1]).timestamp()))' "$2") bin/claude-run -p hi >/dev/null
+  tail -1 "$AGENT_OPS_DIR/runs.jsonl" | jq -c '{reason, resets_at, session, cost}'; }
+real=$(said "You've hit your 5-hour limit · resets 11am (Europe/Amsterdam)" 2026-11-29T10:40:10)
+expect "a usage limit is quota, reset at the next named time, and the line keeps its session and cost" "[ '$real' = '{\"reason\":\"quota\",\"resets_at\":\"2026-11-29T11:00:00\",\"session\":\"s-2\",\"cost\":1.5}' ]"
+expect "a reset time already past today is tomorrow's" "said \"You've hit your 5-hour limit · resets 9:30am (Europe/Amsterdam)\" 2026-11-29T10:40:10 | jq -e '.resets_at == \"2026-11-30T09:30:00\"' >/dev/null"
+expect "12am is midnight and 12pm is noon" "said 'hit your limit · resets 12am' 2026-11-29T22:00:00 | jq -e '.resets_at == \"2026-11-30T00:00:00\"' >/dev/null && said 'hit your limit · resets 12pm' 2026-11-29T08:00:00 | jq -e '.resets_at == \"2026-11-29T12:00:00\"' >/dev/null"
+expect "a reset with a date is that date, next year once it has passed" "said 'hit your weekly limit · resets Dec 3, 5pm' 2026-11-29T08:00:00 | jq -e '.resets_at == \"2026-12-03T17:00:00\"' >/dev/null && said 'hit your weekly limit · resets Jan 2, 5pm' 2026-12-29T08:00:00 | jq -e '.resets_at == \"2027-01-02T17:00:00\"' >/dev/null"
+expect "a limit with no time it can read is still quota, with no reset" "said 'You hit your limit · resets soon' 2026-11-29T08:00:00 | jq -e '.reason == \"quota\" and .resets_at == null and .session == \"s-2\"' >/dev/null"
+expect "an overloaded API, a network error and anything else are told apart" "said 'API Error: 529 overloaded_error' 2026-11-29T08:00:00 | jq -e '.reason == \"overloaded\"' >/dev/null && said \"API Error: Can't reach the API server (ENOTFOUND)\" 2026-11-29T08:00:00 | jq -e '.reason == \"network\"' >/dev/null && said 'Autocompact is thrashing' 2026-11-29T08:00:00 | jq -e '.reason == \"crash\"' >/dev/null"
+expect "a run that printed nothing is a crash" "grep '\"loop\":\"crashed\"' $AGENT_OPS_DIR/runs.jsonl | jq -e '.reason == \"crash\"' >/dev/null"
+expect "a healthy run whose text reads like an error (timed out) logs no reason" "grep '\"loop\":\"rubbed\"' $AGENT_OPS_DIR/runs.jsonl | jq -e 'has(\"reason\") | not' >/dev/null"
 expect "ops-check fails a passing check after a crashed Claude run, and says so" "! bin/ops-check -l limited -- echo report ok >/dev/null && grep '\"loop\":\"limited\"' $AGENT_OPS_DIR/runs.jsonl | tail -1 | jq -e '.check == \"fail\" and (.detail | test(\"claude run at .* crashed \\\\(exit 1\\\\)\"))' >/dev/null"
 bin/ops-check -l limited -- echo report ok >/dev/null
 expect "a check's own line ends the crash: the next check can pass" "bin/ops-check -l limited -- true >/dev/null"

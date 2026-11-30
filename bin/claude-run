@@ -8,6 +8,8 @@
 # else adhoc: a run by hand is no loop, and the heartbeat counts its cost without alerting on it.
 # Every run is also asked for its 1%: one line naming what slowed it down or went wrong and what would fix it, logged as
 # `friction`. The loop only reports it; a separate improver decides whether to act, and a script judges the change.
+# A failed run also logs why, so a retry knows when to try again: `reason` is quota (with `resets_at`, local time, when the
+# limit message names one), overloaded, network or crash. AGENT_OPS_NOW (epoch seconds) replays a run's end time in tests.
 OPS="${AGENT_OPS_DIR:-$HOME/.agent-ops}"; mkdir -p "$OPS"
 LOOP="${OPS_LOOP:-$XPC_SERVICE_NAME}"; [[ "$LOOP" =~ ^(0?|application\..*)$ ]] && LOOP=adhoc
 args=(); skip=0
@@ -17,13 +19,28 @@ for a in "$@"; do
   args+=("$a")
 done
 start=$(date +%s)
+# why a failed run failed, from its final text: "You've hit your 5-hour limit · resets 11am (Europe/Amsterdam)" is quota until
+# the next 11:00 after the run ended (a date like "Dec 3, 5pm" when it names one). A time that won't parse leaves resets_at out.
+WHY='def why($end): (ascii_downcase) as $t
+  | if $t | test("hit your .*limit|usage limit") then {reason: "quota"} + ((try (
+      capture("resets (?:(?<mon>[a-z]{3})[a-z]* (?<day>[0-9]{1,2}),? )?(?<h>[0-9]{1,2})(?::(?<m>[0-9]{2}))? ?(?<ap>[ap]m)"; "i") as $r
+      | ($end | localtime) as $n | (($end | localtime | mktime) - $end) as $off
+      | ([$n[0], ($r.mon | if . then ascii_downcase as $x | ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"] | index($x) else $n[1] end),
+          ($r.day // $n[2] | tonumber), ($r.h | tonumber) % 12 + (if ($r.ap | ascii_downcase) == "pm" then 12 else 0 end),
+          ($r.m // "0" | tonumber), 0, 0, 0] | mktime) - $off
+      | if . > $end then . elif $r.mon then . + 365 * 86400 else . + 86400 end
+      | {resets_at: strflocaltime("%Y-%m-%dT%H:%M:%S")}) catch {}) // {})
+    elif $t | test("overloaded|\\b529\\b") then {reason: "overloaded"}
+    elif $t | test("econn|enotfound|etimedout|timed out|connection error|reach the api") then {reason: "network"}
+    else {reason: "crash"} end;'
 ONE_PCT='In your final reply, not in any file you write, include one plain line that starts "1%:" and names the one thing that slowed this run down or went wrong, and what would fix it. Only report it: never change your own instructions to fix it.'
-out=$(claude "${args[@]}" --append-system-prompt "$ONE_PCT" --output-format json); code=$?
+out=$(claude "${args[@]}" --append-system-prompt "$ONE_PCT" --output-format json); code=$?; end=${AGENT_OPS_NOW:-$(date +%s)}
 [ -s "$OPS/runs.jsonl" ] && [ -n "$(tail -c1 "$OPS/runs.jsonl")" ] && echo >> "$OPS/runs.jsonl"  # never glue onto a cut line
-[ -n "$out" ] && jq -c --arg loop "$LOOP" --arg d "$(date +%FT%T)" --argjson secs $(( $(date +%s) - start )) --argjson exit $code \
-  '{loop:$loop,date:$d,secs:$secs,exit:$exit,subtype,is_error,denials:(.permission_denials|length),session:.session_id,turns:.num_turns,cost:.total_cost_usd,tokens_in:(.usage.input_tokens+.usage.cache_read_input_tokens+.usage.cache_creation_input_tokens),tokens_out:.usage.output_tokens}
-   + ([.result // "" | strings | splits("\n") | select(test("^[\\s*]*1%:"))] | last // "" | sub("^[\\s*]*1%:[\\s*]*"; "") | sub("[\\s*]+$"; "") | if . == "" then {} else {friction: .[:300]} end)' \
+[ -n "$out" ] && jq -c --arg loop "$LOOP" --arg d "$(date +%FT%T)" --argjson secs $(( $(date +%s) - start )) --argjson exit $code --argjson end "$end" \
+  "$WHY"'{loop:$loop,date:$d,secs:$secs,exit:$exit,subtype,is_error,denials:(.permission_denials|length),session:.session_id,turns:.num_turns,cost:.total_cost_usd,tokens_in:(.usage.input_tokens+.usage.cache_read_input_tokens+.usage.cache_creation_input_tokens),tokens_out:.usage.output_tokens}
+   + ([.result // "" | strings | splits("\n") | select(test("^[\\s*]*1%:"))] | last // "" | sub("^[\\s*]*1%:[\\s*]*"; "") | sub("[\\s*]+$"; "") | if . == "" then {} else {friction: .[:300]} end)
+   + if $exit != 0 or .is_error == true then .result // "" | tostring | why($end) else {} end' \
   <<<"$out" >>"$OPS/runs.jsonl" 2>/dev/null \
-  || jq -cn --arg loop "$LOOP" --arg d "$(date +%FT%T)" --argjson exit $code '{loop:$loop,date:$d,exit:$exit,subtype:"no_json"}' >>"$OPS/runs.jsonl"
+  || jq -cRs --arg loop "$LOOP" --arg d "$(date +%FT%T)" --argjson exit $code --argjson end "$end" "$WHY"'{loop:$loop,date:$d,exit:$exit,subtype:"no_json"} + why($end)' <<<"$out" >>"$OPS/runs.jsonl"
 jq -r '.result // empty' <<<"$out" 2>/dev/null || printf '%s\n' "$out"
 exit $code
