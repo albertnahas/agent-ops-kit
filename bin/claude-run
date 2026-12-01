@@ -8,6 +8,7 @@
 # else adhoc: a run by hand is no loop, and the heartbeat counts its cost without alerting on it.
 # Every run is also asked for its 1%: one line naming what slowed it down or went wrong and what would fix it, logged as
 # `friction`. The loop only reports it; a separate improver decides whether to act, and a script judges the change.
+# A run on an A/B Order ends with a line `arm: A` or `arm: B`, the arm it followed, logged as `arm` for agent-ops-factory's ab_read.py.
 # A failed run also logs why, so a retry knows when to try again: `reason` is quota (with `resets_at`, local time, when the
 # limit message names one), overloaded, network or crash. AGENT_OPS_NOW (epoch seconds) replays a run's end time in tests.
 # Inbox: notes other loops left for this loop (bin/wake) in $AGENT_OPS_DIR/inboxes/<loop>/ reach the run as data, oldest first,
@@ -86,6 +87,7 @@ fi
   "$WHY"'{loop:$loop,date:$d,secs:$secs,exit:$exit,subtype,is_error,denials:(.permission_denials|length),session:.session_id,turns:.num_turns,cost:.total_cost_usd,tokens_in:(.usage.input_tokens+.usage.cache_read_input_tokens+.usage.cache_creation_input_tokens),tokens_out:.usage.output_tokens}
    + (if $inbox > 0 then {inbox:$inbox,waited_s:$waited} else {} end) + (if $ro > 0 then {readonly:$ro} else {} end)
    + ([.result // "" | strings | splits("\n") | select(test("^[\\s*]*1%:"))] | last // "" | sub("^[\\s*]*1%:[\\s*]*"; "") | sub("[\\s*]+$"; "") | if . == "" then {} else {friction: .[:300]} end)
+   + ([.result // "" | strings | splits("\n") | capture("^[\\s*]*arm:\\s*(?<arm>[AB])\\b")] | last // {})
    + if $exit != 0 or .is_error == true then .result // "" | tostring | why($end) else {} end' \
   <<<"$out" >>"$OPS/runs.jsonl" 2>/dev/null \
   || jq -cRs --arg loop "$LOOP" --arg d "$(date +%FT%T)" --argjson exit $code --argjson end "$end" "$WHY"'{loop:$loop,date:$d,exit:$exit,subtype:"no_json"} + why($end)' <<<"$out" >>"$OPS/runs.jsonl"

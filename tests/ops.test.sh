@@ -40,6 +40,10 @@ printf '#!/bin/sh\nprintf %%s '"'"'{"result":"Done.\\n1%%: ","subtype":"success"
 PATH="$stub:$PATH" OPS_LOOP=blank bin/claude-run -p hi >/dev/null 2>&1
 expect "an empty 1% line logs no friction" "grep '\"loop\":\"blank\"' $AGENT_OPS_DIR/runs.jsonl | jq -e '.subtype == \"success\" and (has(\"friction\") | not)' >/dev/null"
 expect "a run with no 1% line logs no friction" "grep '\"loop\":\"limited\"' $AGENT_OPS_DIR/runs.jsonl | jq -e 'has(\"friction\") | not' >/dev/null"
+printf '#!/bin/sh\nprintf %%s '"'"'{"result":"Done.\\narm: A\\n**arm: B**\\nharm: A","subtype":"success","is_error":false}'"'"'\n' > "$stub/claude"
+PATH="$stub:$PATH" OPS_LOOP=split bin/claude-run -p hi >/dev/null 2>&1
+expect "claude-run logs the last arm line as arm" "grep '\"loop\":\"split\"' $AGENT_OPS_DIR/runs.jsonl | jq -e '.arm == \"B\"' >/dev/null"
+expect "a run with no arm line logs no arm" "grep '\"loop\":\"rubbed\"' $AGENT_OPS_DIR/runs.jsonl | jq -e 'has(\"arm\") | not' >/dev/null"
 # why a run failed: the real limit text of 29 Nov 2026 at its real end (10:40:10) resets at 11:00 that day, local time in any timezone
 said() {  # text, run end (local time): the reason fields of the line claude-run logs
   jq -n --arg r "$1" '{result:$r,subtype:"success",is_error:true,session_id:"s-2",num_turns:3,total_cost_usd:1.5}' > "$stub/said.json"
