@@ -27,7 +27,9 @@ expect "claude-run keeps the notes when the run fails" "ls $box | grep -q sup-a"
 rm "$w/fail"; run
 expect "claude-run deletes the notes once a run succeeds" "[ -z \"\$(ls $box)\" ]"
 expect "claude-run logs how many notes came and how long the oldest waited" "last | jq -e '.inbox == 1 and .waited_s > 86400' >/dev/null"
-run
+for i in $(seq -w 1 22); do echo "note $i" > "$box/2026120${i}-n"; done; run
+expect "claude-run hands at most 20 notes a run and keeps the rest" "[ \$(ls $box | wc -l) = 2 ] && last | jq -e '.inbox == 20' >/dev/null"
+rm -f "$box"/*; run
 expect "claude-run adds nothing when the inbox is empty" "! grep -q 'oldest first' $w/args && last | jq -e 'has(\"inbox\") | not' >/dev/null"
 
 cat > "$w/bin/launchctl" <<EOF
@@ -54,4 +56,29 @@ for i in 1 2 3; do wk env WAKE_MAX=2 bin/wake capped "x$i" >/dev/null; done
 expect "wake stops starting a loop at its daily cap" "[ \$(grep -c '/capped\$' $w/kicked) = 2 ]"
 expect "wake refuses a loop with no launchd job and leaves no note" "! wk bin/wake nojob x 2>/dev/null && [ ! -d $AGENT_OPS_DIR/inboxes/nojob ]"
 expect "wake refuses a bad loop name" "! wk bin/wake '../x' y 2>/dev/null"
+
+# a cloud routine: no launchd job, a fire token, and a stub /fire endpoint that records what it got
+mkdir -p "$w/fire"; printf 'trig_test\nsk-test-token\n' > "$w/fire/nojob"; chmod 600 "$w/fire/nojob"
+port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+python3 - "$port" "$w/fired" <<'PY' &
+import http.server, json, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        with open(sys.argv[2], "a") as f: f.write(json.dumps({"path": self.path, "auth": self.headers["Authorization"], "version": self.headers["anthropic-version"], "body": json.loads(body)}) + "\n")
+        self.send_response(200); self.end_headers(); self.wfile.write(b'{"type":"routine_fire","claude_code_session_url":"https://claude.ai/code/session_x"}')
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+PY
+srv=$!; sleep 1
+cw() { wk env WAKE_FIRE_DIR="$w/fire" WAKE_FIRE_URL="http://127.0.0.1:$port/v1/claude_code/routines/{}/fire" "$@"; }
+cw bin/wake nojob "read the new numbers" "they moved" >/dev/null
+expect "wake fires a cloud routine with its token and the note as text" "jq -e '.path == \"/v1/claude_code/routines/trig_test/fire\" and .auth == \"Bearer sk-test-token\" and .version != null and (.body.text | startswith(\"read the new numbers\nfrom: sup\"))' $w/fired >/dev/null"
+expect "wake logs the fired run's session" "tail -1 $AGENT_OPS_DIR/wakes.jsonl | jq -e '.woke == true and .why == \"https://claude.ai/code/session_x\"' >/dev/null"
+expect "wake leaves no local note for a cloud routine" "[ ! -d $AGENT_OPS_DIR/inboxes/nojob ]"
+cw bin/wake nojob "again" >/dev/null 2>&1
+expect "wake doesn't fire a cloud routine again inside its cooldown" "[ \$(wc -l < $w/fired) = 1 ] && tail -1 $AGENT_OPS_DIR/wakes.jsonl | jq -e '.woke == false' >/dev/null"
+kill $srv
+cw env WAKE_COOLDOWN=0 bin/wake nojob "server gone" >/dev/null 2>&1; rc=$?
+expect "wake reports a failed fire and exits 1" "[ $rc = 1 ] && tail -1 $AGENT_OPS_DIR/wakes.jsonl | jq -e '.woke == false and (.why | startswith(\"fire failed\"))' >/dev/null"
 exit $fail
