@@ -4,9 +4,10 @@
 The note lands in $AGENT_OPS_DIR/inboxes/<loop>/, and claude-run hands it to the loop's next run as data (never
 instructions) and deletes it once that run succeeds. The loop starts now (launchctl kickstart) unless:
   not safe to rerun       $AGENT_OPS_DIR/reruns.json doesn't give the loop {"rerun": "safe"}: an extra run is a rerun,
-                          and could repeat a post, email or PR. No file, no starts. The caller can't widen this, only
-                          narrow it with WAKE_START=0. List the file in AGENT_OPS_READONLY so runs can't edit it. It
-                          guards honest mistakes, not hostile runs: any run with a shell can launchctl kickstart itself
+                          and could repeat a post, email or PR. No readable file, no starts. WAKE_START=0 narrows it,
+                          never widens. List the file in AGENT_OPS_READONLY so runs can't edit it. It guards honest
+                          mistakes, not hostile runs: a caller can point AGENT_OPS_DIR at another file, or launchctl
+                          kickstart a loop itself
   no launchd job          WAKE_LABEL, default <loop>, isn't loaded here: see cloud loops below
   it's running            the note waits for the next run
   WAKE_COOLDOWN minutes   since its last run or wake (default 60)
@@ -89,8 +90,8 @@ if job.returncode:
           file=sys.stderr)
     sys.exit(1)
 
-reruns = OPS / "reruns.json"
-safe = reruns.is_file() and json.loads(reruns.read_text()).get(loop, {}).get("rerun") == "safe"
+try: safe = json.loads((OPS / "reruns.json").read_text()).get(loop, {}).get("rerun") == "safe"
+except (OSError, ValueError, AttributeError): safe = False  # no file, or one we can't read: not safe, but the note still lands
 box = OPS / "inboxes" / loop; box.mkdir(parents=True, exist_ok=True)
 fd, path = tempfile.mkstemp(prefix=f"{now:%Y%m%d-%H%M%S}-{re.sub(r'[^\w.-]', '-', sender)}-", dir=box)
 with os.fdopen(fd, "w") as f: f.write(note)

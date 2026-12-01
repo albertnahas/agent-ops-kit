@@ -67,6 +67,12 @@ printf '\tstate = running\n' > "$w/state"; wk bin/wake busy "x" >/dev/null
 expect "wake doesn't start a loop that's running" "! grep -q '/busy\$' $w/kicked"
 printf '\tstate = not running\n' > "$w/state"; wk env WAKE_START=0 bin/wake unsafe "x" >/dev/null
 expect "WAKE_START=0 only leaves the note" "! grep -q '/unsafe\$' $w/kicked && ls $AGENT_OPS_DIR/inboxes/unsafe | grep -q ."
+cp "$AGENT_OPS_DIR/reruns.json" "$w/reruns.good"
+for bad in 'not json' '[]' '{"idle": "safe"}'; do
+  printf '%s' "$bad" > "$AGENT_OPS_DIR/reruns.json"; wk bin/wake idle "bad file" >/dev/null 2>&1 || echo "$bad" >> "$w/badrc"
+done
+expect "an unreadable reruns.json starts nothing but still leaves and logs the note" "[ ! -e $w/badrc ] && [ \$(grep -c '/idle\$' $w/kicked) = 1 ] && [ \$(grep 'bad file' $AGENT_OPS_DIR/wakes.jsonl | grep -c 'not safe to run again') = 3 ] && [ \$(grep -l 'bad file' $AGENT_OPS_DIR/inboxes/idle/* | wc -l) = 3 ]"
+mv "$w/reruns.good" "$AGENT_OPS_DIR/reruns.json"
 wk bin/wake posts "x" >/dev/null; wk bin/wake stranger "x" >/dev/null
 expect "wake only leaves the note for a loop reruns.json marks no, or doesn't list" "! grep -qE '/(posts|stranger)\$' $w/kicked && ls $AGENT_OPS_DIR/inboxes/posts $AGENT_OPS_DIR/inboxes/stranger | grep -q ."
 expect "WAKE_START=1 can't start a loop reruns.json doesn't mark safe" "wk env WAKE_START=1 bin/wake posts y >/dev/null && ! grep -q '/posts\$' $w/kicked"
