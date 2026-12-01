@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""wake <loop> "<subject>" ["<body>"]: leave a note in a loop's inbox and start the loop now instead of at its next turn.
+
+The note lands in $AGENT_OPS_DIR/inboxes/<loop>/, and claude-run hands it to the loop's next run as data (never
+instructions) and deletes it once that run succeeds. The loop starts now (launchctl kickstart) unless:
+  WAKE_START=0            the caller knows a run now isn't safe (it could repeat a post, email or PR)
+  no launchd job          WAKE_LABEL, default <loop>, isn't loaded here: a cloud loop never sees this inbox, so it's refused
+  it's running            the note waits for the next run
+  WAKE_COOLDOWN minutes   since its last run (default 60)
+  WAKE_MAX wakes today    for this loop (default 6)
+Each note is logged to $AGENT_OPS_DIR/wakes.jsonl ({date, from, to, subject, woke, why}). Sender: WAKE_FROM, else
+OPS_LOOP or the launchd label, else session. Exit 0 once the note is left, 1 when refused, 2 on bad usage."""
+import datetime as dt, json, os, re, subprocess, sys, tempfile
+from pathlib import Path
+
+if len(sys.argv) not in (3, 4) or sys.argv[1].startswith("-"):
+    print("usage: " + __doc__.split(":")[0], file=sys.stderr); sys.exit(2)
+loop, subject, body = sys.argv[1], sys.argv[2], (sys.argv[3] if len(sys.argv) == 4 else "")
+if not re.fullmatch(r"[\w.-]+", loop):
+    print(f"wake: {loop!r} isn't a loop name", file=sys.stderr); sys.exit(2)
+OPS = Path(os.environ.get("AGENT_OPS_DIR", Path.home() / ".agent-ops"))
+now = dt.datetime.now()
+sender = os.environ.get("WAKE_FROM") or os.environ.get("OPS_LOOP") or os.environ.get("XPC_SERVICE_NAME", "")
+if re.fullmatch(r"0?|application\..*", sender): sender = "session"
+label = os.environ.get("WAKE_LABEL") or loop
+target = f"gui/{os.getuid()}/{label}"
+
+
+def log(woke, why):
+    with open(OPS / "wakes.jsonl", "a") as f:
+        f.write(json.dumps({"date": now.isoformat(timespec="seconds"), "from": sender, "to": loop,
+                            "subject": subject, "woke": woke, "why": why}) + "\n")
+
+
+job = subprocess.run(["launchctl", "print", target], capture_output=True, text=True)
+if job.returncode:
+    log(False, "no launchd job")
+    print(f"wake: {loop} has no launchd job here ({label}), so it would never read this inbox; reach it through its Orders",
+          file=sys.stderr)
+    sys.exit(1)
+
+box = OPS / "inboxes" / loop; box.mkdir(parents=True, exist_ok=True)
+fd, path = tempfile.mkstemp(prefix=f"{now:%Y%m%d-%H%M%S}-{re.sub(r'[^\w.-]', '-', sender)}-", dir=box)
+with os.fdopen(fd, "w") as f: f.write(f"{subject}\nfrom: {sender}\n\n{body}\n".rstrip() + "\n")
+
+
+def last_run():
+    try: lines = (OPS / "runs.jsonl").read_text().splitlines()
+    except OSError: return None
+    for line in reversed(lines):
+        try: e = json.loads(line)
+        except ValueError: continue
+        if e.get("loop") == loop and e.get("date"):
+            return dt.datetime.fromisoformat(e["date"]) - dt.timedelta(seconds=e.get("secs") or 0)
+
+
+def woken_today():
+    try: lines = (OPS / "wakes.jsonl").read_text().splitlines()
+    except OSError: return 0
+    n = 0
+    for line in lines:
+        try: e = json.loads(line)
+        except ValueError: continue
+        n += e.get("to") == loop and e.get("woke") is True and e.get("date", "")[:10] == f"{now:%F}"
+    return n
+
+
+cooldown, cap, ran = int(os.environ.get("WAKE_COOLDOWN", 60)), int(os.environ.get("WAKE_MAX", 6)), last_run()
+why = ("not safe to run again" if os.environ.get("WAKE_START") == "0"
+       else "running now" if re.search(r"^\s*state = running", job.stdout, re.M)
+       else f"ran {int((now - ran).total_seconds() // 60)} min ago" if ran and now - ran < dt.timedelta(minutes=cooldown)
+       else f"woken {cap} times today" if woken_today() >= cap
+       else "")
+if not why and subprocess.run(["launchctl", "kickstart", target], capture_output=True).returncode:
+    why = "kickstart failed"
+log(not why, why or "started")
+print(f"woke {loop}" if not why else f"note left for {loop}'s next run ({why})")
