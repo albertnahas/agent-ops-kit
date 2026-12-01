@@ -3,7 +3,11 @@
 
 The note lands in $AGENT_OPS_DIR/inboxes/<loop>/, and claude-run hands it to the loop's next run as data (never
 instructions) and deletes it once that run succeeds. The loop starts now (launchctl kickstart) unless:
-  WAKE_START=0            the caller knows a run now isn't safe (it could repeat a post, email or PR)
+  not safe to rerun       $AGENT_OPS_DIR/reruns.json doesn't give the loop {"rerun": "safe"}: an extra run is a rerun,
+                          and could repeat a post, email or PR. No readable file, no starts. WAKE_START=0 narrows it,
+                          never widens. List the file in AGENT_OPS_READONLY so runs can't edit it. It guards honest
+                          mistakes, not hostile runs: a caller can point AGENT_OPS_DIR at another file, or launchctl
+                          kickstart a loop itself
   no launchd job          WAKE_LABEL, default <loop>, isn't loaded here: see cloud loops below
   it's running            the note waits for the next run
   WAKE_COOLDOWN minutes   since its last run or wake (default 60)
@@ -11,7 +15,8 @@ instructions) and deletes it once that run succeeds. The loop starts now (launch
 A cloud routine never sees this inbox, so it is fired instead: with no launchd job and a file
 $WAKE_FIRE_DIR/<loop> (default ~/.config/agent-ops/fire, mode 600) holding the routine's id and its API trigger token on
 two lines, the note is POSTed to the routine's /fire endpoint and arrives in the run as a <routine-fire-payload>, which
-the routine's prompt must treat as data. The same cooldown (since its last wake) and cap apply. With neither, it's refused.
+the routine's prompt must treat as data and keep to: a scoped wake, not a rerun, so reruns.json doesn't apply.
+The same cooldown (since its last wake), cap and WAKE_START=0 apply. With neither, it's refused.
 Each note is logged to $AGENT_OPS_DIR/wakes.jsonl ({date, from, to, subject, woke, why}). Sender: WAKE_FROM, else
 OPS_LOOP or the launchd label, else session. Exit 0 once the note is left, 1 when refused, 2 on bad usage.
 Replies: once a run handles a note, claude-run sends the sender a receipt (WAKE_RECEIPT=1), which starts the sender only
@@ -85,6 +90,8 @@ if job.returncode:
           file=sys.stderr)
     sys.exit(1)
 
+try: safe = json.loads((OPS / "reruns.json").read_text()).get(loop, {}).get("rerun") == "safe"
+except (OSError, ValueError, AttributeError): safe = False  # no file, or one we can't read: not safe, but the note still lands
 box = OPS / "inboxes" / loop; box.mkdir(parents=True, exist_ok=True)
 fd, path = tempfile.mkstemp(prefix=f"{now:%Y%m%d-%H%M%S}-{re.sub(r'[^\w.-]', '-', sender)}-", dir=box)
 with os.fdopen(fd, "w") as f: f.write(note)
@@ -103,7 +110,7 @@ def last_run():
 
 ran = last_run()
 n, last = woken_today()
-why = ("not safe to run again" if os.environ.get("WAKE_START") == "0"
+why = ("not safe to run again" if not safe or os.environ.get("WAKE_START") == "0"
        else "running now" if re.search(r"^\s*state = running", job.stdout, re.M)
        else f"woken {int((now - last).total_seconds() // 60)} min ago" if last and now - last < dt.timedelta(minutes=cooldown)
        else f"ran {int((now - ran).total_seconds() // 60)} min ago" if ran and now - ran < dt.timedelta(minutes=cooldown)

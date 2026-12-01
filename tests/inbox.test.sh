@@ -54,6 +54,10 @@ EOF
 chmod +x "$w/bin/launchctl"; printf '\tstate = not running\n' > "$w/state"; touch "$w/kicked"
 wk() { PATH="$w/bin:$PATH" WAKE_FROM=sup "$@"; }
 
+wk bin/wake idle "first" >/dev/null
+expect "wake starts nothing when there's no reruns.json" "! grep -q '/idle\$' $w/kicked 2>/dev/null && tail -1 $AGENT_OPS_DIR/wakes.jsonl | jq -e '.why == \"not safe to run again\"' >/dev/null"
+rm -r "$AGENT_OPS_DIR/inboxes/idle" "$AGENT_OPS_DIR/wakes.jsonl"
+for l in idle reader busy unsafe capped asker; do printf '"%s": {"rerun": "safe", "why": "test"},\n' $l; done | sed '$ s/,$//' | { echo '{"posts": {"rerun": "no", "why": "a DM has no sent marker"},'; cat; echo '}'; } > "$AGENT_OPS_DIR/reruns.json"
 wk bin/wake idle "look at the floor" >/dev/null
 expect "wake leaves a note and starts the loop" "ls $AGENT_OPS_DIR/inboxes/idle | grep -q sup && grep -q '/idle\$' $w/kicked"
 expect "wake logs who woke whom" "tail -1 $AGENT_OPS_DIR/wakes.jsonl | jq -e '.from == \"sup\" and .to == \"idle\" and .woke == true' >/dev/null"
@@ -63,6 +67,15 @@ printf '\tstate = running\n' > "$w/state"; wk bin/wake busy "x" >/dev/null
 expect "wake doesn't start a loop that's running" "! grep -q '/busy\$' $w/kicked"
 printf '\tstate = not running\n' > "$w/state"; wk env WAKE_START=0 bin/wake unsafe "x" >/dev/null
 expect "WAKE_START=0 only leaves the note" "! grep -q '/unsafe\$' $w/kicked && ls $AGENT_OPS_DIR/inboxes/unsafe | grep -q ."
+cp "$AGENT_OPS_DIR/reruns.json" "$w/reruns.good"
+for bad in 'not json' '[]' '{"idle": "safe"}'; do
+  printf '%s' "$bad" > "$AGENT_OPS_DIR/reruns.json"; wk bin/wake idle "bad file" >/dev/null 2>&1 || echo "$bad" >> "$w/badrc"
+done
+expect "an unreadable reruns.json starts nothing but still leaves and logs the note" "[ ! -e $w/badrc ] && [ \$(grep -c '/idle\$' $w/kicked) = 1 ] && [ \$(grep 'bad file' $AGENT_OPS_DIR/wakes.jsonl | grep -c 'not safe to run again') = 3 ] && [ \$(grep -l 'bad file' $AGENT_OPS_DIR/inboxes/idle/* | wc -l) = 3 ]"
+mv "$w/reruns.good" "$AGENT_OPS_DIR/reruns.json"
+wk bin/wake posts "x" >/dev/null; wk bin/wake stranger "x" >/dev/null
+expect "wake only leaves the note for a loop reruns.json marks no, or doesn't list" "! grep -qE '/(posts|stranger)\$' $w/kicked && ls $AGENT_OPS_DIR/inboxes/posts $AGENT_OPS_DIR/inboxes/stranger | grep -q ."
+expect "WAKE_START=1 can't start a loop reruns.json doesn't mark safe" "wk env WAKE_START=1 bin/wake posts y >/dev/null && ! grep -q '/posts\$' $w/kicked"
 for i in 1 2 3; do wk env WAKE_MAX=2 WAKE_COOLDOWN=0 bin/wake capped "x$i" >/dev/null; done
 expect "wake stops starting a loop at its daily cap" "[ \$(grep -c '/capped\$' $w/kicked) = 2 ]"
 expect "wake refuses a loop with no launchd job and leaves no note" "! wk bin/wake nojob x 2>/dev/null && [ ! -d $AGENT_OPS_DIR/inboxes/nojob ]"
