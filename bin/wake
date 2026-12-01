@@ -68,6 +68,8 @@ if job.returncode and fire.is_file():
                                           "Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=30) as r: raw = r.read()
+    except TimeoutError:  # sent, but the reply timed out: the run likely started, so count it rather than fire twice
+        log(True, "fired (reply timed out)"); print(f"woke {loop} (reply timed out)"); sys.exit(0)
     except (OSError, http.client.HTTPException) as e:  # HTTPError and URLError are OSErrors, as are timeouts
         why = f"fire failed: {getattr(e, 'code', '')} {getattr(e, 'reason', e)}".strip()
         log(False, why); print(f"wake: {loop} {why}", file=sys.stderr); sys.exit(1)
