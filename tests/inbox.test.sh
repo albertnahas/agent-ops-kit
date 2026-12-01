@@ -35,7 +35,7 @@ expect "claude-run adds nothing when the inbox is empty" "! grep -q 'oldest firs
 cat > "$w/bin/launchctl" <<EOF
 #!/bin/sh
 case "\$1 \$2" in
-  "print gui/"*/nojob) exit 113;;
+  "print gui/"*/nojob|"print gui/"*/racer) exit 113;;
   "print "*) cat "$w/state"; printf '\tstate = active\n';;
   kickstart*) echo "\$2" >> "$w/kicked";;
 esac
@@ -52,21 +52,22 @@ printf '\tstate = running\n' > "$w/state"; wk bin/wake busy "x" >/dev/null
 expect "wake doesn't start a loop that's running" "! grep -q '/busy\$' $w/kicked"
 printf '\tstate = not running\n' > "$w/state"; wk env WAKE_START=0 bin/wake unsafe "x" >/dev/null
 expect "WAKE_START=0 only leaves the note" "! grep -q '/unsafe\$' $w/kicked && ls $AGENT_OPS_DIR/inboxes/unsafe | grep -q ."
-for i in 1 2 3; do wk env WAKE_MAX=2 bin/wake capped "x$i" >/dev/null; done
+for i in 1 2 3; do wk env WAKE_MAX=2 WAKE_COOLDOWN=0 bin/wake capped "x$i" >/dev/null; done
 expect "wake stops starting a loop at its daily cap" "[ \$(grep -c '/capped\$' $w/kicked) = 2 ]"
 expect "wake refuses a loop with no launchd job and leaves no note" "! wk bin/wake nojob x 2>/dev/null && [ ! -d $AGENT_OPS_DIR/inboxes/nojob ]"
 expect "wake refuses a bad loop name" "! wk bin/wake '../x' y 2>/dev/null"
 
 # a cloud routine: no launchd job, a fire token, and a stub /fire endpoint that records what it got
-mkdir -p "$w/fire"; printf 'trig_test\nsk-test-token\n' > "$w/fire/nojob"; chmod 600 "$w/fire/nojob"
+mkdir -p "$w/fire"; printf 'trig_test\nsk-test-token\n' > "$w/fire/nojob"; cp "$w/fire/nojob" "$w/fire/racer"; chmod 600 "$w/fire"/*
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 python3 - "$port" "$w/fired" <<'PY' &
-import http.server, json, sys
+import http.server, json, os, sys
 class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         with open(sys.argv[2], "a") as f: f.write(json.dumps({"path": self.path, "auth": self.headers["Authorization"], "version": self.headers["anthropic-version"], "body": json.loads(body)}) + "\n")
-        self.send_response(200); self.end_headers(); self.wfile.write(b'{"type":"routine_fire","claude_code_session_url":"https://claude.ai/code/session_x"}')
+        odd = os.path.exists(sys.argv[2] + ".odd")
+        self.send_response(200); self.end_headers(); self.wfile.write(b'ok' if odd else b'{"type":"routine_fire","claude_code_session_url":"https://claude.ai/code/session_x"}')
     def log_message(self, *a): pass
 http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 PY
@@ -78,6 +79,12 @@ expect "wake logs the fired run's session" "tail -1 $AGENT_OPS_DIR/wakes.jsonl |
 expect "wake leaves no local note for a cloud routine" "[ ! -d $AGENT_OPS_DIR/inboxes/nojob ]"
 cw bin/wake nojob "again" >/dev/null 2>&1
 expect "wake doesn't fire a cloud routine again inside its cooldown" "[ \$(wc -l < $w/fired) = 1 ] && tail -1 $AGENT_OPS_DIR/wakes.jsonl | jq -e '.woke == false' >/dev/null"
+touch "$w/fired.odd"; cw env WAKE_COOLDOWN=0 bin/wake nojob "odd reply" >/dev/null
+expect "a 2xx with an unreadable body still counts as fired" "tail -1 $AGENT_OPS_DIR/wakes.jsonl | jq -e '.woke == true and .why == \"fired (unreadable response)\"' >/dev/null"
+rm "$w/fired.odd"; big=$(head -c 70000 /dev/zero | tr '\0' x); cw env WAKE_COOLDOWN=0 bin/wake nojob "big" "$big" >/dev/null
+expect "wake cuts a note to the API's 65,536 characters" "tail -1 $w/fired | jq -e '.body.text | length == 65536' >/dev/null"
+n=$(wc -l < "$w/fired"); pids=(); for i in 1 2 3; do cw bin/wake racer "at once $i" >/dev/null 2>&1 & pids+=($!); done; wait "${pids[@]}"
+expect "wakes at the same moment fire a routine once" "[ \$(( \$(wc -l < $w/fired) - n )) = 1 ]"
 kill $srv
 cw env WAKE_COOLDOWN=0 bin/wake nojob "server gone" >/dev/null 2>&1; rc=$?
 expect "wake reports a failed fire and exits 1" "[ $rc = 1 ] && tail -1 $AGENT_OPS_DIR/wakes.jsonl | jq -e '.woke == false and (.why | startswith(\"fire failed\"))' >/dev/null"

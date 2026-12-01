@@ -6,7 +6,7 @@ instructions) and deletes it once that run succeeds. The loop starts now (launch
   WAKE_START=0            the caller knows a run now isn't safe (it could repeat a post, email or PR)
   no launchd job          WAKE_LABEL, default <loop>, isn't loaded here: see cloud loops below
   it's running            the note waits for the next run
-  WAKE_COOLDOWN minutes   since its last run (default 60)
+  WAKE_COOLDOWN minutes   since its last run or wake (default 60)
   WAKE_MAX wakes today    for this loop (default 6)
 A cloud routine never sees this inbox, so it is fired instead: with no launchd job and a file
 $WAKE_FIRE_DIR/<loop> (default ~/.config/agent-ops/fire, mode 600) holding the routine's id and its API trigger token on
@@ -14,7 +14,7 @@ two lines, the note is POSTed to the routine's /fire endpoint and arrives in the
 the routine's prompt must treat as data. The same cooldown (since its last wake) and cap apply. With neither, it's refused.
 Each note is logged to $AGENT_OPS_DIR/wakes.jsonl ({date, from, to, subject, woke, why}). Sender: WAKE_FROM, else
 OPS_LOOP or the launchd label, else session. Exit 0 once the note is left, 1 when refused, 2 on bad usage."""
-import datetime as dt, json, os, re, subprocess, sys, tempfile
+import datetime as dt, fcntl, http.client, json, os, re, subprocess, sys, tempfile, urllib.request
 from pathlib import Path
 
 if len(sys.argv) not in (3, 4) or sys.argv[1].startswith("-"):
@@ -22,7 +22,8 @@ if len(sys.argv) not in (3, 4) or sys.argv[1].startswith("-"):
 loop, subject, body = sys.argv[1], sys.argv[2], (sys.argv[3] if len(sys.argv) == 4 else "")
 if not re.fullmatch(r"[\w.-]+", loop):
     print(f"wake: {loop!r} isn't a loop name", file=sys.stderr); sys.exit(2)
-OPS = Path(os.environ.get("AGENT_OPS_DIR", Path.home() / ".agent-ops"))
+OPS = Path(os.environ.get("AGENT_OPS_DIR", Path.home() / ".agent-ops")); OPS.mkdir(parents=True, exist_ok=True)
+lock = open(OPS / ".wake.lock", "w"); fcntl.flock(lock, fcntl.LOCK_EX)  # one wake decides and logs at a time
 now = dt.datetime.now()
 sender = os.environ.get("WAKE_FROM") or os.environ.get("OPS_LOOP") or os.environ.get("XPC_SERVICE_NAME", "")
 if re.fullmatch(r"0?|application\..*", sender): sender = "session"
@@ -50,11 +51,10 @@ def woken_today():
 
 
 cooldown, cap = int(os.environ.get("WAKE_COOLDOWN", 60)), int(os.environ.get("WAKE_MAX", 6))
-note = f"{subject}\nfrom: {sender}\n\n{body}".rstrip() + "\n"
+note = (f"{subject}\nfrom: {sender}\n\n{body}".rstrip() + "\n")[:65536]  # the fire API's text limit
 job = subprocess.run(["launchctl", "print", target], capture_output=True, text=True)
 fire = Path(os.environ.get("WAKE_FIRE_DIR", Path.home() / ".config/agent-ops/fire")) / loop
 if job.returncode and fire.is_file():
-    import urllib.request, urllib.error
     routine, token = (fire.read_text().split() + ["", ""])[:2]
     n, last = woken_today()
     why = ("not safe to run again" if os.environ.get("WAKE_START") == "0"
@@ -67,11 +67,13 @@ if job.returncode and fire.is_file():
                                  headers={"Authorization": f"Bearer {token}", "anthropic-version": "2023-06-01",
                                           "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r: url = json.load(r).get("claude_code_session_url", "")
-    except (urllib.error.URLError, ValueError) as e:
+        with urllib.request.urlopen(req, timeout=30) as r: raw = r.read()
+    except (OSError, http.client.HTTPException) as e:  # HTTPError and URLError are OSErrors, as are timeouts
         why = f"fire failed: {getattr(e, 'code', '')} {getattr(e, 'reason', e)}".strip()
         log(False, why); print(f"wake: {loop} {why}", file=sys.stderr); sys.exit(1)
-    log(True, url or "fired"); print(f"woke {loop} {url}".rstrip()); sys.exit(0)
+    try: url = json.loads(raw).get("claude_code_session_url") or "fired"
+    except (ValueError, AttributeError): url = "fired (unreadable response)"  # a 2xx started the run: count it
+    log(True, url); print(f"woke {loop} {url}"); sys.exit(0)
 if job.returncode:
     log(False, "no launchd job or fire token")
     print(f"wake: {loop} has no launchd job here ({label}) and no fire token at {fire}; reach it through its Orders",
@@ -95,10 +97,12 @@ def last_run():
 
 
 ran = last_run()
+n, last = woken_today()
 why = ("not safe to run again" if os.environ.get("WAKE_START") == "0"
        else "running now" if re.search(r"^\s*state = running", job.stdout, re.M)
+       else f"woken {int((now - last).total_seconds() // 60)} min ago" if last and now - last < dt.timedelta(minutes=cooldown)
        else f"ran {int((now - ran).total_seconds() // 60)} min ago" if ran and now - ran < dt.timedelta(minutes=cooldown)
-       else f"woken {cap} times today" if woken_today()[0] >= cap
+       else f"woken {cap} times today" if n >= cap
        else "")
 if not why and subprocess.run(["launchctl", "kickstart", target], capture_output=True).returncode:
     why = "kickstart failed"
