@@ -54,8 +54,8 @@ cooldown, cap = int(os.environ.get("WAKE_COOLDOWN", 60)), int(os.environ.get("WA
 note = (f"{subject}\nfrom: {sender}\n\n{body}".rstrip() + "\n")[:65536]  # the fire API's text limit
 job = subprocess.run(["launchctl", "print", target], capture_output=True, text=True)
 fire = Path(os.environ.get("WAKE_FIRE_DIR", Path.home() / ".config/agent-ops/fire")) / loop
-if job.returncode and fire.is_file():
-    routine, token = (fire.read_text().split() + ["", ""])[:2]
+routine, token = (fire.read_text().split() + ["", ""])[:2] if fire.is_file() else ("", "")
+if job.returncode and routine and token:
     n, last = woken_today()
     why = ("not safe to run again" if os.environ.get("WAKE_START") == "0"
            else f"woken {int((now - last).total_seconds() // 60)} min ago" if last and now - last < dt.timedelta(minutes=cooldown)

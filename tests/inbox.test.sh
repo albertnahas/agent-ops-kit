@@ -55,6 +55,8 @@ expect "WAKE_START=0 only leaves the note" "! grep -q '/unsafe\$' $w/kicked && l
 for i in 1 2 3; do wk env WAKE_MAX=2 WAKE_COOLDOWN=0 bin/wake capped "x$i" >/dev/null; done
 expect "wake stops starting a loop at its daily cap" "[ \$(grep -c '/capped\$' $w/kicked) = 2 ]"
 expect "wake refuses a loop with no launchd job and leaves no note" "! wk bin/wake nojob x 2>/dev/null && [ ! -d $AGENT_OPS_DIR/inboxes/nojob ]"
+printf 'trig_x\n\n' > "$w/blank"; mkdir -p "$w/blankdir"; mv "$w/blank" "$w/blankdir/nojob"
+expect "wake refuses a fire file with no token" "! wk env WAKE_FIRE_DIR=$w/blankdir bin/wake nojob x 2>/dev/null"
 expect "wake refuses a bad loop name" "! wk bin/wake '../x' y 2>/dev/null"
 
 # a cloud routine: no launchd job, a fire token, and a stub /fire endpoint that records what it got
