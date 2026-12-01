@@ -14,7 +14,8 @@
 # at most 20 a run, and are deleted once the run succeeds; a note that lands during the run waits for the next one. The line logs how many
 # notes came (`inbox`) and how long the oldest had waited (`waited_s`), the fleet's idle-ready time. Each handled note's sender
 # then gets a receipt through $WAKE_CMD (default: the wake beside this script) carrying the run's reply, which starts the
-# sender only when its note said `await: yes`. Receipts, and notes from a person (session), get no receipt.
+# sender only when its note said `await: yes`. Receipts, and notes from a person (session), get no receipt. Every sender of
+# the batch sees the whole reply; a receipt wake can't deliver is logged in wakes.jsonl and dropped.
 OPS="${AGENT_OPS_DIR:-$HOME/.agent-ops}"; mkdir -p "$OPS"
 LOOP="${OPS_LOOP:-$XPC_SERVICE_NAME}"; [[ "$LOOP" =~ ^(0?|application\..*)$ ]] && LOOP=adhoc
 args=(); skip=0
@@ -50,7 +51,8 @@ out=$(claude "${args[@]}" --append-system-prompt "$ONE_PCT$INBOX" --output-forma
 if ((${#notes[@]})) && [ $code = 0 ] && jq -e '.is_error != true' <<<"$out" >/dev/null 2>&1; then
   reply=$(jq -r '.result // ""' <<<"$out" | head -c 4000)
   for f in "${notes[@]}"; do
-    head=$(sed '/^$/q' "$f"); from=$(sed -n 's/^from: //p' <<<"$head" | head -1)
+    # header lines sit between the subject and the first blank line
+    head=$(sed '1d;/^$/q' "$f"); from=$(sed -n 's/^from: //p' <<<"$head" | head -1)
     [[ -z $from || $from = session ]] || grep -qx 'receipt: yes' <<<"$head" && continue
     await=0; grep -qx 'await: yes' <<<"$head" && await=1
     WAKE_FROM=$LOOP WAKE_RECEIPT=1 WAKE_AWAIT= WAKE_START=$await "${WAKE_CMD:-$(dirname "$0")/wake}" "$from" "re: $(head -1 "$f")" "$reply" >/dev/null 2>&1

@@ -30,9 +30,9 @@ rm "$w/fail"; run
 expect "claude-run deletes the notes once a run succeeds" "[ -z \"\$(ls $box)\" ]"
 expect "claude-run logs how many notes came and how long the oldest waited" "last | jq -e '.inbox == 1 and .waited_s > 86400' >/dev/null"
 expect "a handled note sends its sender a receipt that doesn't start it" "[ \"\$(cat $w/receipts)\" = '0|1|reader|sup|re: check the floor' ]"
-printf 'need it\nfrom: boss\nawait: yes\n\nx\n' > "$box/a"; printf 'thanks\nfrom: sup\nreceipt: yes\n\nok\n' > "$box/b"; printf 'hi\nfrom: session\n\nx\n' > "$box/c"
+printf 'need it\nfrom: boss\nawait: yes\n\nx\n' > "$box/a"; printf 'thanks\nfrom: sup\nreceipt: yes\n\nok\n' > "$box/b"; printf 'hi\nfrom: session\n\nx\n' > "$box/c"; printf 'receipt: yes\nfrom: boss\n\nx\n' > "$box/d"
 : > "$w/receipts"; run
-expect "a note that awaits its answer gets a receipt that starts the sender; receipts and people get none" "[ \"\$(cat $w/receipts)\" = '1|1|reader|boss|re: need it' ]"
+expect "a note that awaits its answer gets a receipt that starts the sender; receipts and people get none; a subject is never a header" "[ \"\$(cat $w/receipts)\" = \"\$(printf '1|1|reader|boss|re: need it\\n0|1|reader|boss|re: receipt: yes')\" ]"
 : > "$w/receipts"
 for i in $(seq -w 1 22); do echo "note $i" > "$box/2026120${i}-n"; done; run
 expect "claude-run hands at most 20 notes a run and keeps the rest" "[ \$(ls $box | wc -l) = 2 ] && last | jq -e '.inbox == 20' >/dev/null"
