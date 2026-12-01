@@ -14,7 +14,7 @@ printf 'check the floor\nfrom: sup\n\nnumbers moved\n' > "$box/20261201-090000-s
 cat > "$w/bin/claude" <<EOF
 #!/bin/sh
 printf '%s' "\$*" > "$w/args"; cat > "$w/stdin"
-[ -n "\${TRY:-}" ] && { touch "$w/judges/x" 2>/dev/null; touch "$w/free/x"; }
+[ -n "\${TRY:-}" ] && { touch "$w/judges/x" "$w/ghost"; echo x >> "$w/jf/lit"; mv "$w/jf" "$w/jf2" && echo x >> "$w/jf2/lit" && mv "$w/jf2" "$w/jf"; touch "$w/free/x"; } 2>/dev/null
 [ -f "$w/fail" ] && { echo '{"result":"x","subtype":"success","is_error":true}'; exit 1; }
 echo '{"result":"ok","subtype":"success","is_error":false}'
 EOF
@@ -39,8 +39,9 @@ for i in $(seq -w 1 22); do echo "note $i" > "$box/2026120${i}-n"; done; run
 expect "claude-run hands at most 20 notes a run and keeps the rest" "[ \$(ls $box | wc -l) = 2 ] && last | jq -e '.inbox == 20' >/dev/null"
 rm -f "$box"/*; run
 expect "claude-run adds nothing when the inbox is empty" "[ ! -s $w/stdin ] && last | jq -e 'has(\"inbox\") | not' >/dev/null"
-mkdir "$w/judges" "$w/free"; PATH="$w/bin:$PATH" OPS_LOOP=reader TRY=1 AGENT_OPS_READONLY="$w/judges:$w/nothing-here" bin/claude-run -p hi </dev/null >/dev/null 2>&1
-expect "a run can't write a read-only path but writes elsewhere, is told so, and logs it" "[ ! -e $w/judges/x ] && [ -e $w/free/x ] && grep -q 'read-only in this run' $w/args && last | jq -e '.readonly == 1' >/dev/null"
+mkdir "$w/judges" "$w/free" "$w/jf"; : > "$w/jf/lit"
+PATH="$w/bin:$PATH" OPS_LOOP=reader TRY=1 AGENT_OPS_READONLY="$w/judges:$w/ghost:$w/jf/lit" bin/claude-run -p hi </dev/null >/dev/null 2>&1
+expect "a run can't write a read-only folder, file or not-yet-existing path, nor rename a folder above one; it writes elsewhere, is told so, and logs it" "[ ! -e $w/judges/x ] && [ ! -e $w/ghost ] && [ ! -s $w/jf/lit ] && [ -d $w/jf ] && [ -e $w/free/x ] && grep -q 'read-only in this run' $w/args && last | jq -e '.readonly == 3' >/dev/null"
 
 cat > "$w/bin/launchctl" <<EOF
 #!/bin/sh

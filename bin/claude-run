@@ -16,9 +16,11 @@
 # then gets a receipt through $WAKE_CMD (default: the wake beside this script) carrying the run's reply, which starts the
 # sender only when its note said `await: yes`. Receipts, and notes from a person (session), get no receipt. Every sender of
 # the batch sees the whole reply; a receipt wake refuses goes to stderr and is dropped. Notes reach the run in its user turn
-# (stdin, before the prompt), never the system prompt, so they carry no more authority than any other input.
+# (stdin, before the prompt), never the system prompt, so they carry no more authority than any other input; a run with
+# notes therefore doesn't read the caller's stdin.
 # Judges: AGENT_OPS_READONLY lists paths (colon-separated) the run may not write: its checks, runners and tools. On macOS the
-# whole claude process tree then runs under sandbox-exec with writes there denied, the run is told so, and the line logs
+# whole claude process tree then runs under sandbox-exec with writes there denied (a path that doesn't exist yet can't be
+# created, and no folder above one can be renamed to move it out of reach), the run is told so, and the line logs
 # `readonly` (how many paths). Without sandbox-exec the run is refused rather than left unguarded.
 OPS="${AGENT_OPS_DIR:-$HOME/.agent-ops}"; mkdir -p "$OPS"
 LOOP="${OPS_LOOP:-$XPC_SERVICE_NAME}"; [[ "$LOOP" =~ ^(0?|application\..*)$ ]] && LOOP=adhoc
@@ -47,9 +49,12 @@ sandbox=(); ro=0; RO=
 if [ -n "${AGENT_OPS_READONLY:-}" ]; then
   command -v sandbox-exec >/dev/null || { echo "claude-run: AGENT_OPS_READONLY is set but sandbox-exec is missing; not running unguarded" >&2; exit 1; }
   prof='(version 1)(allow default)'; IFS=: read -ra paths <<<"$AGENT_OPS_READONLY"
+  q() { local s=${1//\\/\\\\}; printf '"%s"' "${s//\"/\\\"}"; }  # a path as a quoted profile string
   for p in "${paths[@]}"; do
-    r=$(realpath "$p" 2>/dev/null) || continue; ro=$((ro + 1))
-    if [ -d "$r" ]; then prof+="(deny file-write* (subpath \"$r\"))"; else prof+="(deny file-write* (literal \"$r\"))"; fi
+    [ -n "$p" ] || continue
+    r=$(realpath "$p" 2>/dev/null || echo "$(realpath "$(dirname "$p")" 2>/dev/null || dirname "$p")/$(basename "$p")"); ro=$((ro + 1))
+    if [ -d "$r" ]; then prof+="(deny file-write* (subpath $(q "$r")))"; else prof+="(deny file-write* (literal $(q "$r")))"; fi
+    d=$r; while d=$(dirname "$d"); [ "$d" != / ]; do prof+="(deny file-write* (literal $(q "$d")))"; done  # no renaming a folder above it
     RO+=$'\n- '"$r"
   done
   sandbox=(sandbox-exec -p "$prof")
