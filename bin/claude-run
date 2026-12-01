@@ -12,7 +12,9 @@
 # limit message names one), overloaded, network or crash. AGENT_OPS_NOW (epoch seconds) replays a run's end time in tests.
 # Inbox: notes other loops left for this loop (bin/wake) in $AGENT_OPS_DIR/inboxes/<loop>/ reach the run as data, oldest first,
 # at most 20 a run, and are deleted once the run succeeds; a note that lands during the run waits for the next one. The line logs how many
-# notes came (`inbox`) and how long the oldest had waited (`waited_s`), the fleet's idle-ready time.
+# notes came (`inbox`) and how long the oldest had waited (`waited_s`), the fleet's idle-ready time. Each handled note's sender
+# then gets a receipt through $WAKE_CMD (default: the wake beside this script) carrying the run's reply, which starts the
+# sender only when its note said `await: yes`. Receipts, and notes from a person (session), get no receipt.
 OPS="${AGENT_OPS_DIR:-$HOME/.agent-ops}"; mkdir -p "$OPS"
 LOOP="${OPS_LOOP:-$XPC_SERVICE_NAME}"; [[ "$LOOP" =~ ^(0?|application\..*)$ ]] && LOOP=adhoc
 args=(); skip=0
@@ -45,7 +47,16 @@ if ((${#notes[@]})); then
 fi
 ONE_PCT='In your final reply, not in any file you write, include one plain line that starts "1%:" and names the one thing that slowed this run down or went wrong, and what would fix it. Only report it: never change your own instructions to fix it.'
 out=$(claude "${args[@]}" --append-system-prompt "$ONE_PCT$INBOX" --output-format json); code=$?; end=${AGENT_OPS_NOW:-$(date +%s)}
-((${#notes[@]})) && [ $code = 0 ] && jq -e '.is_error != true' <<<"$out" >/dev/null 2>&1 && rm -f "${notes[@]}"
+if ((${#notes[@]})) && [ $code = 0 ] && jq -e '.is_error != true' <<<"$out" >/dev/null 2>&1; then
+  reply=$(jq -r '.result // ""' <<<"$out" | head -c 4000)
+  for f in "${notes[@]}"; do
+    head=$(sed '/^$/q' "$f"); from=$(sed -n 's/^from: //p' <<<"$head" | head -1)
+    [[ -z $from || $from = session ]] || grep -qx 'receipt: yes' <<<"$head" && continue
+    await=0; grep -qx 'await: yes' <<<"$head" && await=1
+    WAKE_FROM=$LOOP WAKE_RECEIPT=1 WAKE_AWAIT= WAKE_START=$await "${WAKE_CMD:-$(dirname "$0")/wake}" "$from" "re: $(head -1 "$f")" "$reply" >/dev/null 2>&1
+  done
+  rm -f "${notes[@]}"
+fi
 [ -s "$OPS/runs.jsonl" ] && [ -n "$(tail -c1 "$OPS/runs.jsonl")" ] && echo >> "$OPS/runs.jsonl"  # never glue onto a cut line
 [ -n "$out" ] && jq -c --arg loop "$LOOP" --arg d "$(date +%FT%T)" --argjson secs $(( $(date +%s) - start )) --argjson exit $code --argjson end "$end" --argjson inbox ${#notes[@]} --argjson waited $waited \
   "$WHY"'{loop:$loop,date:$d,secs:$secs,exit:$exit,subtype,is_error,denials:(.permission_denials|length),session:.session_id,turns:.num_turns,cost:.total_cost_usd,tokens_in:(.usage.input_tokens+.usage.cache_read_input_tokens+.usage.cache_creation_input_tokens),tokens_out:.usage.output_tokens}

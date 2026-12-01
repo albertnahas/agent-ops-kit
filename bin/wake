@@ -13,13 +13,15 @@ $WAKE_FIRE_DIR/<loop> (default ~/.config/agent-ops/fire, mode 600) holding the r
 two lines, the note is POSTed to the routine's /fire endpoint and arrives in the run as a <routine-fire-payload>, which
 the routine's prompt must treat as data. The same cooldown (since its last wake) and cap apply. With neither, it's refused.
 Each note is logged to $AGENT_OPS_DIR/wakes.jsonl ({date, from, to, subject, woke, why}). Sender: WAKE_FROM, else
-OPS_LOOP or the launchd label, else session. Exit 0 once the note is left, 1 when refused, 2 on bad usage."""
+OPS_LOOP or the launchd label, else session. Exit 0 once the note is left, 1 when refused, 2 on bad usage.
+Replies: once a run handles a note, claude-run sends the sender a receipt (WAKE_RECEIPT=1), which starts the sender only
+if it asked to wait for the answer (WAKE_AWAIT=1); otherwise it reads the receipt at its next run. A receipt gets none."""
 import datetime as dt, fcntl, http.client, json, os, re, subprocess, sys, tempfile, urllib.request
 from pathlib import Path
 
 if len(sys.argv) not in (3, 4) or sys.argv[1].startswith("-"):
     print("usage: " + __doc__.split(":")[0], file=sys.stderr); sys.exit(2)
-loop, subject, body = sys.argv[1], sys.argv[2], (sys.argv[3] if len(sys.argv) == 4 else "")
+loop, subject, body = sys.argv[1], " ".join(sys.argv[2].split()), (sys.argv[3] if len(sys.argv) == 4 else "")  # one-line subject: the header stays ours
 if not re.fullmatch(r"[\w.-]+", loop):
     print(f"wake: {loop!r} isn't a loop name", file=sys.stderr); sys.exit(2)
 OPS = Path(os.environ.get("AGENT_OPS_DIR", Path.home() / ".agent-ops")); OPS.mkdir(parents=True, exist_ok=True)
@@ -51,7 +53,8 @@ def woken_today():
 
 
 cooldown, cap = int(os.environ.get("WAKE_COOLDOWN", 60)), int(os.environ.get("WAKE_MAX", 6))
-note = (f"{subject}\nfrom: {sender}\n\n{body}".rstrip() + "\n")[:65536]  # the fire API's text limit
+tags = "".join(f"{k}: yes\n" for k in ("await", "receipt") if os.environ.get(f"WAKE_{k.upper()}") == "1")
+note = (f"{subject}\nfrom: {sender}\n{tags}\n{body}".rstrip() + "\n")[:65536]  # the fire API's text limit
 job = subprocess.run(["launchctl", "print", target], capture_output=True, text=True)
 fire = Path(os.environ.get("WAKE_FIRE_DIR", Path.home() / ".config/agent-ops/fire")) / loop
 routine, token = (fire.read_text().split() + ["", ""])[:2] if fire.is_file() else ("", "")
