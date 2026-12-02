@@ -1,0 +1,27 @@
+#!/bin/sh
+# proof-video <recording> <out.mp4>: encode a Playwright recording as a PR proof video,
+# cut to the journey. From agent-ops-kit (bin/proof-video); keep the copies identical.
+#
+# Playwright records from the moment the browser context opens, so a clip starts on
+# about:blank while the test sets up, and can end on an empty page while it closes.
+# This drops those blank frames at each end and keeps everything between them.
+# Blank means no edges anywhere in the frame: a white letter with one line of text
+# has edges and stays, a flat white, gray or dark screen has none. A run of content
+# shorter than MIN_RUN seconds (Playwright's one-frame placeholder) doesn't count.
+set -eu
+[ $# -eq 2 ] || { echo 'usage: proof-video <recording> <out.mp4>' >&2; exit 64; }
+in=$1 out=$2
+EDGE=0.01 MIN_RUN=0.25
+
+span=$(ffmpeg -hide_banner -nostats -i "$in" -an \
+  -vf "edgedetect=low=0.05:high=0.15,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-" \
+  -f null - 2>/dev/null | awk -v edge="$EDGE" -v min="$MIN_RUN" '
+  function close_run() { if (run != "" && last + dur - run >= min) { if (start == "") start = run; end = last + dur }; run = "" }
+  /pts_time:/ { sub(/.*pts_time:/, ""); if (t != "") dur = $0 - t; t = $0 + 0 }
+  /YAVG=/ { sub(/.*=/, ""); if ($0 + 0 > edge) { if (run == "") run = t; last = t } else close_run() }
+  END { close_run(); if (start != "") printf "%.3f %.3f", start, end }')
+
+[ -n "$span" ] || { echo "proof-video: $in is blank from start to end" >&2; exit 1; }
+set -- $span
+echo "proof-video: kept $1s to $2s of $in" >&2
+ffmpeg -loglevel error -y -ss "$1" -to "$2" -i "$in" -an -pix_fmt yuv420p -movflags +faststart "$out"
