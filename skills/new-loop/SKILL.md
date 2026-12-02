@@ -25,7 +25,9 @@ For a measured Floor, draft `--measure`: one shell command, run in the repo, who
 
 ## 3. Scaffold
 
-Pass each answer as `--<id> '<value>'`, repeating `--x-surface` per surface. Budget and turns are per run: start low, raise them from the hand run's cost. It refuses to overwrite anything and prints the steps it leaves to you.
+Pass each answer as `--<id> '<value>'`, repeating `--x-surface` per surface. Budget and turns are per run: start low, raise them from the hand run's cost. It refuses to overwrite anything and prints the steps it leaves to you. Ask for `AGENT_OPS_NOTIFY` before you run it, the command that reaches the user with a subject and a body: new-loop writes it into the schedules, and without it the heartbeat's alerts and a chief's brief reach no one.
+
+When nothing has run from `$AGENT_OPS_DIR` yet, or a chief goes in where there's none, it also writes the built-in heartbeat. Tell the user once that it comes by default, that it has no model, and that `new-loop --retire heartbeat` removes it once no chief is left to run it. The chief of staff is opt-in: offer `new-loop --chief` once, as one sentence, and install it only on a yes. A loop the user gives `--role chief` is their chief instead; new-loop refuses a second chief, and every chief's runner runs the heartbeat first.
 
 ## 4. Dry run the check
 
@@ -36,7 +38,7 @@ Run the check exactly as `new-loop` printed (`python3 <check>`, not through `ops
 1. **Land** the repo files it listed through a PR, with the user's yes. A charter changes only through a PR.
 2. **Bless**, after the merge. Bless locks the mission blocks as the user's, so the user runs it themselves at their own terminal. Give them the exact line `new-loop` printed and wait. Never run it for them.
 3. **Run it once by hand** with the runner (or the routine's or app task's Run now). Read its log in `$AGENT_OPS_DIR/logs/<name>.log` and the two ledger lines in `$AGENT_OPS_DIR/runs.jsonl`: the run's cost and the check's pass or fail.
-4. **Schedule** with the printed command, on the user's yes. Then schedule the heartbeat (`heartbeat.py`, every morning) if nothing runs it yet, and set `AGENT_OPS_NOTIFY` so its alerts reach them.
+4. **Schedule** with the printed command, on the user's yes, and the heartbeat with its own, if new-loop wrote it. Run the heartbeat's runner once by hand too.
 
 If the repo has no grade labels yet: `for l in founder grade:A grade:B grade:C grade:X; do gh label create "$l"; done`.
 
@@ -50,4 +52,4 @@ Report the loop's name, what each run cost by hand, its first scheduled run, and
 - **founder:** the Mission (with its Floor and Source), hard limits or X surfaces are mission blocks. Make the change in a PR, label it `founder` and leave it for the user. After they merge it, they bless the charter again at their own terminal.
 - **status:** pause or resume on the charter's `status:` line, landed the way its kill switch says.
 - **reschedule:** `new-loop --reschedule --name <loop> --runtime <r> --schedule '<cron>'`. It rewrites the runner, the schedule file and the registry row, and prints how to stop the old schedule and install the new one. Both happen on the user's yes. A runtime change also rewrites the kill switch, which is a founder PR, and `docs/RUNTIMES.md` decides the runtime.
-- **retire:** ask why, and show what goes. On a yes, stop the schedule with the kill switch's hard stop and remove its file (the plist from LaunchAgents, the crontab line, the routine or task). Delete its registry row and keep the charter. Write the reason in one line in `docs/DECISIONS.md`. The factory's `fleet` skill does the same when it's installed.
+- **retire:** ask why, and show what goes. On a yes, run `new-loop --retire <loop>`: it stops a launchd job or crontab line (for a routine or app task it says what to disable), deletes the runner, schedule file and check and the registry rows, and gives the loops it parented to the chief, or the user. It keeps the charter. Write the reason in one line in `docs/DECISIONS.md`. The built-in heartbeat and chief retire the same way. The factory's `fleet` skill does the same when it's installed.

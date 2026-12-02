@@ -9,5 +9,9 @@ AGENT_OPS_NOTIFY=/path/to/notify.sh
 # The agent loop, every night at 02:00 local time: the runner new-loop wrote (with --runtime cron it prints this line),
 # or scripts/run.sh if you set it up by hand.
 0 2 * * * /path/to/agent-ops/runners/<loop>.sh
-# The heartbeat, every morning at 08:00. It runs from the kit clone: one heartbeat watches every loop.
-0 8 * * * /path/to/agent-ops-kit/bin/heartbeat.py
+# The heartbeat, every morning. It runs from the kit: one heartbeat watches every loop. new-loop writes its runner
+# on a fresh setup; by hand, run /path/to/agent-ops-kit/bin/heartbeat.py instead.
+0 7 * * * /path/to/agent-ops/runners/heartbeat.sh
+# The chief of staff, if you installed it (new-loop --chief). It runs the heartbeat itself before it starts,
+# so its time doesn't depend on the heartbeat's. Default times: the builtins in skills/new-loop/questions.json.
+0 8 * * * /path/to/agent-ops/runners/chief.sh
