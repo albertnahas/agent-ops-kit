@@ -49,10 +49,9 @@ WHY='def why($end): (ascii_downcase) as $t
     else {reason: "crash"} end;'
 sandbox=(); ro=0; RO=; own=; merged=
 for ((i = 0; i < ${#args[@]}; i++)); do [ "${args[i]}" = --settings ] && own=$((i + 1)); done
-# A run that brings Claude Code's own sandbox (a --settings file with it on, no unsandboxed retry) can't run inside
-# sandbox-exec, which macOS won't nest. Its read-only paths go into that sandbox instead, and Edit and Write are denied
-# them too, since those tools run outside it.
-if [ -n "$own" ] && [ -f "${args[own]:-}" ] && jq -e '.sandbox | .enabled == true and .allowUnsandboxedCommands == false and .failIfUnavailable == true' "${args[own]}" >/dev/null 2>&1; then :; else own=; fi
+# A run that brings Claude Code's own sandbox (a --settings file that turns it on) can't run inside sandbox-exec, which
+# macOS won't nest. Its read-only paths go into that sandbox instead, or the run is refused.
+[ -n "$own" ] && [ -f "${args[own]:-}" ] && jq -e '.sandbox.enabled == true' "${args[own]}" >/dev/null 2>&1 || own=
 if [ -n "${AGENT_OPS_READONLY:-}" ]; then
   [ -n "$own" ] || command -v sandbox-exec >/dev/null || { echo "claude-run: AGENT_OPS_READONLY is set but sandbox-exec is missing; not running unguarded" >&2; exit 1; }
   prof='(version 1)(allow default)'; IFS=: read -ra paths <<<"$AGENT_OPS_READONLY"; resolved=()
@@ -65,14 +64,26 @@ if [ -n "${AGENT_OPS_READONLY:-}" ]; then
     RO+=$'\n- '"$r"; resolved+=("$r")
   done
   if [ -n "$own" ]; then
-    # Claude's sandbox can't stop a folder above a read-only path being renamed, so none may sit where the run writes.
-    for r in "${resolved[@]}"; do for wdir in "$(pwd -P)" $(jq -r '.sandbox.filesystem.allowWrite[]? // empty' "${args[own]}"); do
-      [[ "$r/" == "${wdir%/}/"* ]] && { echo "claude-run: read-only $r is inside writable $wdir; not running unguarded" >&2; exit 1; }
-    done; done
-    merged=$(mktemp); trap 'rm -f "$merged"' EXIT
+    no() { echo "claude-run: $1; not running unguarded" >&2; exit 1; }
+    # Nothing may leave the sandbox: no unsandboxed retry or excluded command, and no MCP server, which runs outside it.
+    jq -e '.sandbox | .allowUnsandboxedCommands == false and .failIfUnavailable == true and (.excludedCommands // []) == [] and (.filesystem.disabled // false) == false' "${args[own]}" >/dev/null || no "${args[own]} lets commands out of its sandbox"
+    [[ " ${args[*]} " == *" --strict-mcp-config "* ]] || no "a run in Claude Code's sandbox needs --strict-mcp-config"
+    [[ " ${args[*]} " != *" --add-dir"* ]] || no "--add-dir widens where the run writes"
+    # Claude's sandbox can't stop a folder above a read-only path being renamed, so no read-only path, nor the settings
+    # file, may sit anywhere the run writes: its folder, temp, or a writable path from any settings scope.
+    wr=("$(pwd -P)" "${TMPDIR:-/tmp}")
+    while IFS= read -r p; do wr+=("$p"); done < <(for f in "${args[own]}" ~/.claude/settings.json ~/.claude/settings.local.json .claude/settings.json .claude/settings.local.json "/Library/Application Support/ClaudeCode/managed-settings.json"; do
+      [ -f "$f" ] && jq -r '(.sandbox.filesystem.allowWrite // [])[], (.permissions.additionalDirectories // [])[]' "$f"; done)
+    sdir=$(cd "$(dirname "${args[own]}")" && pwd -P)
+    for wdir in "${wr[@]}"; do
+      case $wdir in *"*"*) no "can't place the writable path $wdir";; "~/"*) wdir=$HOME/${wdir#"~/"};; /*) ;; *) no "can't place the writable path $wdir";; esac
+      wdir=$(realpath "$wdir" 2>/dev/null || echo "$wdir")
+      for r in "${resolved[@]}" "$sdir"; do [[ "$r/" == "${wdir%/}/"* ]] && no "$r is inside writable $wdir"; done
+    done
+    merged=$(mktemp "$sdir/.readonly-XXXXXX") && trap 'rm -f "$merged"' EXIT || no "can't write beside ${args[own]}"
     jq '.sandbox.filesystem.denyWrite = ((.sandbox.filesystem.denyWrite // []) + $ARGS.positional)
-      | .permissions.deny = ((.permissions.deny // []) + [$ARGS.positional[] as $p | ("Edit", "Write") | "\(.)(/\($p))", "\(.)(/\($p)/**)"])' \
-      "${args[own]}" --args "${resolved[@]}" > "$merged" && [ -s "$merged" ] || { echo "claude-run: can't add the read-only paths to ${args[own]}; not running unguarded" >&2; exit 1; }
+      | .permissions.deny = ((.permissions.deny // []) + [$ARGS.positional[] as $p | ("Edit", "Write", "NotebookEdit") | "\(.)(/\($p))", "\(.)(/\($p)/**)"])' \
+      "${args[own]}" --args "${resolved[@]}" > "$merged" && [ -s "$merged" ] && chmod 400 "$merged" || no "can't add the read-only paths to ${args[own]}"
     args[own]=$merged
   else sandbox=(sandbox-exec -p "$prof"); fi
   RO=$'\n\nThese paths judge or run this fleet and are read-only in this run; a write there fails by design. A change one needs goes to whoever your charter names for it, never around the block:'"$RO"
