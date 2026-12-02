@@ -96,7 +96,7 @@ A charter or an Orders file changes only through a PR, never by a direct push, h
 2. **KPIs:** one table: KPI | today | baseline | 7-day trend | status.
 3. **Findings:** ranked, max 5, each with its evidence and a proposed action.
 4. **Actions taken:** PRs opened, merged, closed or left open, each with its grade.
-5. **Escalations:** a ledger, one line each: `n. issue - first raised YYYY-MM-DD - recommendation - cost`. Carry items forward until marked `RESOLVED - <how>` or `DECIDED - <what>`.
+5. **Escalations:** only what the human must decide or do, each line naming that ask and its date. Re-test every carried line each run and close the ones whose ask is gone, by the [escalation ledger](https://github.com/albertnahas/agent-ops-factory/blob/main/docs/FACTORY_PLAYBOOK.md#the-escalation-ledger) rule.
 6. **Orders requests:** changes you want to Orders lines you didn't write, each with the number behind it. Your parent answers. Leave out if none.
 7. **Handoff:** what tomorrow's run should check.
 
