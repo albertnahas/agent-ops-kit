@@ -20,7 +20,8 @@
 # (stdin, before the prompt), never the system prompt, so they carry no more authority than any other input; a run with
 # notes therefore doesn't read the caller's stdin.
 # Judges: AGENT_OPS_READONLY lists paths (colon-separated) the run may not write: its checks, runners and tools. On macOS the
-# whole claude process tree then runs under sandbox-exec with writes there denied (a path that doesn't exist yet can't be
+# whole claude process tree then runs under sandbox-exec with writes there denied, or, when the run brings Claude Code's
+# own sandbox in a --settings file, inside that sandbox with the paths added to it (a path that doesn't exist yet can't be
 # created, and no folder above one can be renamed to move it out of reach), the run is told so, and the line logs
 # `readonly` (how many paths). Without sandbox-exec the run is refused rather than left unguarded.
 OPS="${AGENT_OPS_DIR:-$HOME/.agent-ops}"; mkdir -p "$OPS"
@@ -46,19 +47,45 @@ WHY='def why($end): (ascii_downcase) as $t
     elif $t | test("overloaded|\\b529\\b") then {reason: "overloaded"}
     elif $t | test("econn|enotfound|etimedout|timed out|connection error|reach the api") then {reason: "network"}
     else {reason: "crash"} end;'
-sandbox=(); ro=0; RO=
+sandbox=(); ro=0; RO=; own=; merged=
+for ((i = 0; i < ${#args[@]}; i++)); do [ "${args[i]}" = --settings ] && own=$((i + 1)); done
+# A run that brings Claude Code's own sandbox (a --settings file that turns it on) can't run inside sandbox-exec, which
+# macOS won't nest. Its read-only paths go into that sandbox instead, or the run is refused.
+[ -n "$own" ] && [ -f "${args[own]:-}" ] && jq -e '.sandbox.enabled == true' "${args[own]}" >/dev/null 2>&1 || own=
 if [ -n "${AGENT_OPS_READONLY:-}" ]; then
-  command -v sandbox-exec >/dev/null || { echo "claude-run: AGENT_OPS_READONLY is set but sandbox-exec is missing; not running unguarded" >&2; exit 1; }
-  prof='(version 1)(allow default)'; IFS=: read -ra paths <<<"$AGENT_OPS_READONLY"
+  [ -n "$own" ] || command -v sandbox-exec >/dev/null || { echo "claude-run: AGENT_OPS_READONLY is set but sandbox-exec is missing; not running unguarded" >&2; exit 1; }
+  prof='(version 1)(allow default)'; IFS=: read -ra paths <<<"$AGENT_OPS_READONLY"; resolved=()
   q() { local s=${1//\\/\\\\}; printf '"%s"' "${s//\"/\\\"}"; }  # a path as a quoted profile string
   for p in "${paths[@]}"; do
     [ -n "$p" ] || continue
     r=$(realpath "$p" 2>/dev/null || echo "$(realpath "$(dirname "$p")" 2>/dev/null || dirname "$p")/$(basename "$p")"); ro=$((ro + 1))
     if [ -d "$r" ]; then prof+="(deny file-write* (subpath $(q "$r")))"; else prof+="(deny file-write* (literal $(q "$r")))"; fi
     d=$r; while d=$(dirname "$d"); [ "$d" != / ]; do prof+="(deny file-write* (literal $(q "$d")))"; done  # no renaming a folder above it
-    RO+=$'\n- '"$r"
+    RO+=$'\n- '"$r"; resolved+=("$r")
   done
-  sandbox=(sandbox-exec -p "$prof")
+  if [ -n "$own" ]; then
+    no() { echo "claude-run: $1; not running unguarded" >&2; exit 1; }
+    # Nothing may leave the sandbox: no unsandboxed retry or excluded command, and no MCP server, which runs outside it.
+    jq -e '.sandbox | .allowUnsandboxedCommands == false and .failIfUnavailable == true and (.excludedCommands // []) == [] and (.filesystem.disabled // false) == false' "${args[own]}" >/dev/null || no "${args[own]} lets commands out of its sandbox"
+    [[ " ${args[*]} " == *" --strict-mcp-config "* ]] || no "a run in Claude Code's sandbox needs --strict-mcp-config"
+    [[ " ${args[*]} " != *" --add-dir"* ]] || no "--add-dir widens where the run writes"
+    # Claude's sandbox can't stop a folder above a read-only path being renamed, so no read-only path, nor the settings
+    # file, may sit anywhere the run writes: its folder, temp, or a writable path from any settings scope.
+    wr=("$(pwd -P)" "${TMPDIR:-/tmp}")
+    while IFS= read -r p; do wr+=("$p"); done < <(for f in "${args[own]}" ~/.claude/settings.json ~/.claude/settings.local.json .claude/settings.json .claude/settings.local.json "/Library/Application Support/ClaudeCode/managed-settings.json"; do
+      [ -f "$f" ] && jq -r '(.sandbox.filesystem.allowWrite // [])[], (.permissions.additionalDirectories // [])[]' "$f"; done)
+    sdir=$(cd "$(dirname "${args[own]}")" && pwd -P)
+    for wdir in "${wr[@]}"; do
+      case $wdir in *"*"*) no "can't place the writable path $wdir";; "~/"*) wdir=$HOME/${wdir#"~/"};; /*) ;; *) no "can't place the writable path $wdir";; esac
+      wdir=$(realpath "$wdir" 2>/dev/null || echo "$wdir")
+      for r in "${resolved[@]}" "$sdir"; do [[ "$r/" == "${wdir%/}/"* ]] && no "$r is inside writable $wdir"; done
+    done
+    merged=$(mktemp "$sdir/.readonly-XXXXXX") && trap 'rm -f "$merged"' EXIT || no "can't write beside ${args[own]}"
+    jq '.sandbox.filesystem.denyWrite = ((.sandbox.filesystem.denyWrite // []) + $ARGS.positional)
+      | .permissions.deny = ((.permissions.deny // []) + [$ARGS.positional[] as $p | ("Edit", "Write", "NotebookEdit") | "\(.)(/\($p))", "\(.)(/\($p)/**)"])' \
+      "${args[own]}" --args "${resolved[@]}" > "$merged" && [ -s "$merged" ] && chmod 400 "$merged" || no "can't add the read-only paths to ${args[own]}"
+    args[own]=$merged
+  else sandbox=(sandbox-exec -p "$prof"); fi
   RO=$'\n\nThese paths judge or run this fleet and are read-only in this run; a write there fails by design. A change one needs goes to whoever your charter names for it, never around the block:'"$RO"
 fi
 notes=(); [ "$LOOP" = adhoc ] || for f in "$OPS/inboxes/$LOOP"/*; do [ -f "$f" ] && ((${#notes[@]} < 20)) && notes+=("$f"); done  # the rest wait

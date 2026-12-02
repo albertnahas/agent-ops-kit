@@ -14,6 +14,7 @@ printf 'check the floor\nfrom: sup\n\nnumbers moved\n' > "$box/20261201-090000-s
 cat > "$w/bin/claude" <<EOF
 #!/bin/sh
 printf '%s' "\$*" > "$w/args"; cat > "$w/stdin"
+prev=; for a in "\$@"; do [ "\$prev" = --settings ] && cp "\$a" "$w/settings-seen"; prev=\$a; done
 [ -n "\${TRY:-}" ] && { touch "$w/judges/x" "$w/ghost"; echo x >> "$w/jf/lit"; mv "$w/jf" "$w/jf2" && echo x >> "$w/jf2/lit" && mv "$w/jf2" "$w/jf"; touch "$w/free/x"; } 2>/dev/null
 [ -f "$w/fail" ] && { echo '{"result":"x","subtype":"success","is_error":true}'; exit 1; }
 echo '{"result":"ok","subtype":"success","is_error":false}'
@@ -42,6 +43,20 @@ expect "claude-run adds nothing when the inbox is empty" "[ ! -s $w/stdin ] && l
 mkdir "$w/judges" "$w/free" "$w/jf"; : > "$w/jf/lit"
 PATH="$w/bin:$PATH" OPS_LOOP=reader TRY=1 AGENT_OPS_READONLY="$w/judges:$w/ghost:$w/jf/lit" bin/claude-run -p hi </dev/null >/dev/null 2>&1
 expect "a run can't write a read-only folder, file or not-yet-existing path, nor rename a folder above one; it writes elsewhere, is told so, and logs it" "[ ! -e $w/judges/x ] && [ ! -e $w/ghost ] && [ ! -s $w/jf/lit ] && [ -d $w/jf ] && [ -e $w/free/x ] && grep -q 'read-only in this run' $w/args && last | jq -e '.readonly == 3' >/dev/null"
+mkdir -p "$w/t" "$w/home/.claude"; own() { printf '{"sandbox":{"enabled":true,"allowUnsandboxedCommands":false,"failIfUnavailable":true,%s"filesystem":{"denyWrite":["/x"]%s}},"permissions":{"deny":["Read(//y)"]}}' "${1:-}" "${2:-}" > "$w/own.json"; }
+sbx() { (cd "${CWD:-$OLDPWD}" && PATH="$w/bin:$PATH" HOME="$w/home" TMPDIR="${T:-$w/t}" OPS_LOOP=reader AGENT_OPS_READONLY="${RO_PATHS:-$w/judges}" "$OLDPWD/bin/claude-run" -p hi --settings "$w/own.json" "$@" </dev/null >/dev/null 2>"$w/refused"); }
+own; TRY=1 RO_PATHS="$w/judges:$w/jf/lit" sbx --strict-mcp-config
+expect "a run with Claude Code's own sandbox gets the read-only paths in it instead of sandbox-exec, Edit, Write and NotebookEdit denied too" "[ -e $w/free/x ] && [ -e $w/judges/x ] && jq -e '(.sandbox.filesystem.denyWrite | length == 3 and .[0] == \"/x\" and (.[1] | endswith(\"/judges\")) and (.[2] | endswith(\"/jf/lit\"))) and (.sandbox.filesystem.denyWrite[1] as \$j | .permissions.deny | index(\"Edit(/\" + \$j + \"/**)\") and index(\"Write(/\" + \$j + \")\") and index(\"NotebookEdit(/\" + \$j + \")\") and index(\"Read(//y)\"))' $w/settings-seen >/dev/null && grep -q 'read-only in this run' $w/args && last | jq -e '.readonly == 2' >/dev/null && [ -z \"\$(ls -A $w | grep readonly)\" ]"
+rm -f "$w/judges/x" "$w/free/x"
+refused() { sbx "$@"; rc=$?; [ $rc = 1 ] && grep -q "$REASON" "$w/refused" && [ ! -e "$w/args.new" ]; }
+expect "a read-only path inside the run's folder is refused" "CWD=$w REASON='inside writable' refused --strict-mcp-config"
+own '' ',"allowWrite":["~/../judges"]'
+expect "a read-only path inside a writable path, written from home, is refused" "REASON='inside writable' refused --strict-mcp-config"
+own '"excludedCommands":["git"],'
+expect "a sandbox with excluded commands is refused" "REASON='out of its sandbox' refused --strict-mcp-config"
+own
+expect "a sandboxed run without --strict-mcp-config, or with --add-dir, is refused" "REASON='strict-mcp-config' refused && REASON='add-dir' refused --strict-mcp-config --add-dir /z"
+expect "a settings file where the run writes is refused" "T=$w REASON='inside writable' refused --strict-mcp-config"
 
 cat > "$w/bin/launchctl" <<EOF
 #!/bin/sh
