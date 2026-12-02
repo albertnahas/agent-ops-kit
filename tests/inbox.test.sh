@@ -14,6 +14,7 @@ printf 'check the floor\nfrom: sup\n\nnumbers moved\n' > "$box/20261201-090000-s
 cat > "$w/bin/claude" <<EOF
 #!/bin/sh
 printf '%s' "\$*" > "$w/args"; cat > "$w/stdin"
+prev=; for a in "\$@"; do [ "\$prev" = --settings ] && cp "\$a" "$w/settings-seen"; prev=\$a; done
 [ -n "\${TRY:-}" ] && { touch "$w/judges/x" "$w/ghost"; echo x >> "$w/jf/lit"; mv "$w/jf" "$w/jf2" && echo x >> "$w/jf2/lit" && mv "$w/jf2" "$w/jf"; touch "$w/free/x"; } 2>/dev/null
 [ -f "$w/fail" ] && { echo '{"result":"x","subtype":"success","is_error":true}'; exit 1; }
 echo '{"result":"ok","subtype":"success","is_error":false}'
@@ -42,6 +43,12 @@ expect "claude-run adds nothing when the inbox is empty" "[ ! -s $w/stdin ] && l
 mkdir "$w/judges" "$w/free" "$w/jf"; : > "$w/jf/lit"
 PATH="$w/bin:$PATH" OPS_LOOP=reader TRY=1 AGENT_OPS_READONLY="$w/judges:$w/ghost:$w/jf/lit" bin/claude-run -p hi </dev/null >/dev/null 2>&1
 expect "a run can't write a read-only folder, file or not-yet-existing path, nor rename a folder above one; it writes elsewhere, is told so, and logs it" "[ ! -e $w/judges/x ] && [ ! -e $w/ghost ] && [ ! -s $w/jf/lit ] && [ -d $w/jf ] && [ -e $w/free/x ] && grep -q 'read-only in this run' $w/args && last | jq -e '.readonly == 3' >/dev/null"
+printf '{"sandbox":{"enabled":true,"allowUnsandboxedCommands":false,"failIfUnavailable":true,"filesystem":{"denyWrite":["/x"]}},"permissions":{"deny":["Read(//y)"]}}' > "$w/own.json"
+PATH="$w/bin:$PATH" OPS_LOOP=reader TRY=1 AGENT_OPS_READONLY="$w/judges:$w/jf/lit" bin/claude-run -p hi --settings "$w/own.json" </dev/null >/dev/null 2>&1
+expect "a run with Claude Code's own sandbox gets the read-only paths in it instead of sandbox-exec, Edit and Write denied too" "[ -e $w/free/x ] && [ -e $w/judges/x ] && jq -e '(.sandbox.filesystem.denyWrite | length == 3 and .[0] == \"/x\" and (.[1] | endswith(\"/judges\")) and (.[2] | endswith(\"/jf/lit\"))) and (.sandbox.filesystem.denyWrite[1] as \$j | .permissions.deny | index(\"Edit(/\" + \$j + \"/**)\") and index(\"Write(/\" + \$j + \")\") and index(\"Read(//y)\"))' $w/settings-seen >/dev/null && grep -q 'read-only in this run' $w/args && last | jq -e '.readonly == 2' >/dev/null"
+rm -f "$w/judges/x" "$w/free/x"
+(cd "$w" && PATH="$w/bin:$PATH" OPS_LOOP=reader AGENT_OPS_READONLY="$w/judges" "$OLDPWD/bin/claude-run" -p hi --settings "$w/own.json" </dev/null >/dev/null 2>"$w/refused"); rc=$?
+expect "a read-only path inside where the run writes is refused, not left unguarded" "[ $rc = 1 ] && grep -q 'inside writable' $w/refused"
 
 cat > "$w/bin/launchctl" <<EOF
 #!/bin/sh

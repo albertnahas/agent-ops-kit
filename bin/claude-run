@@ -20,7 +20,8 @@
 # (stdin, before the prompt), never the system prompt, so they carry no more authority than any other input; a run with
 # notes therefore doesn't read the caller's stdin.
 # Judges: AGENT_OPS_READONLY lists paths (colon-separated) the run may not write: its checks, runners and tools. On macOS the
-# whole claude process tree then runs under sandbox-exec with writes there denied (a path that doesn't exist yet can't be
+# whole claude process tree then runs under sandbox-exec with writes there denied, or, when the run brings Claude Code's
+# own sandbox in a --settings file, inside that sandbox with the paths added to it (a path that doesn't exist yet can't be
 # created, and no folder above one can be renamed to move it out of reach), the run is told so, and the line logs
 # `readonly` (how many paths). Without sandbox-exec the run is refused rather than left unguarded.
 OPS="${AGENT_OPS_DIR:-$HOME/.agent-ops}"; mkdir -p "$OPS"
@@ -46,19 +47,34 @@ WHY='def why($end): (ascii_downcase) as $t
     elif $t | test("overloaded|\\b529\\b") then {reason: "overloaded"}
     elif $t | test("econn|enotfound|etimedout|timed out|connection error|reach the api") then {reason: "network"}
     else {reason: "crash"} end;'
-sandbox=(); ro=0; RO=
+sandbox=(); ro=0; RO=; own=; merged=
+for ((i = 0; i < ${#args[@]}; i++)); do [ "${args[i]}" = --settings ] && own=$((i + 1)); done
+# A run that brings Claude Code's own sandbox (a --settings file with it on, no unsandboxed retry) can't run inside
+# sandbox-exec, which macOS won't nest. Its read-only paths go into that sandbox instead, and Edit and Write are denied
+# them too, since those tools run outside it.
+if [ -n "$own" ] && [ -f "${args[own]:-}" ] && jq -e '.sandbox | .enabled == true and .allowUnsandboxedCommands == false and .failIfUnavailable == true' "${args[own]}" >/dev/null 2>&1; then :; else own=; fi
 if [ -n "${AGENT_OPS_READONLY:-}" ]; then
-  command -v sandbox-exec >/dev/null || { echo "claude-run: AGENT_OPS_READONLY is set but sandbox-exec is missing; not running unguarded" >&2; exit 1; }
-  prof='(version 1)(allow default)'; IFS=: read -ra paths <<<"$AGENT_OPS_READONLY"
+  [ -n "$own" ] || command -v sandbox-exec >/dev/null || { echo "claude-run: AGENT_OPS_READONLY is set but sandbox-exec is missing; not running unguarded" >&2; exit 1; }
+  prof='(version 1)(allow default)'; IFS=: read -ra paths <<<"$AGENT_OPS_READONLY"; resolved=()
   q() { local s=${1//\\/\\\\}; printf '"%s"' "${s//\"/\\\"}"; }  # a path as a quoted profile string
   for p in "${paths[@]}"; do
     [ -n "$p" ] || continue
     r=$(realpath "$p" 2>/dev/null || echo "$(realpath "$(dirname "$p")" 2>/dev/null || dirname "$p")/$(basename "$p")"); ro=$((ro + 1))
     if [ -d "$r" ]; then prof+="(deny file-write* (subpath $(q "$r")))"; else prof+="(deny file-write* (literal $(q "$r")))"; fi
     d=$r; while d=$(dirname "$d"); [ "$d" != / ]; do prof+="(deny file-write* (literal $(q "$d")))"; done  # no renaming a folder above it
-    RO+=$'\n- '"$r"
+    RO+=$'\n- '"$r"; resolved+=("$r")
   done
-  sandbox=(sandbox-exec -p "$prof")
+  if [ -n "$own" ]; then
+    # Claude's sandbox can't stop a folder above a read-only path being renamed, so none may sit where the run writes.
+    for r in "${resolved[@]}"; do for wdir in "$(pwd -P)" $(jq -r '.sandbox.filesystem.allowWrite[]? // empty' "${args[own]}"); do
+      [[ "$r/" == "${wdir%/}/"* ]] && { echo "claude-run: read-only $r is inside writable $wdir; not running unguarded" >&2; exit 1; }
+    done; done
+    merged=$(mktemp); trap 'rm -f "$merged"' EXIT
+    jq '.sandbox.filesystem.denyWrite = ((.sandbox.filesystem.denyWrite // []) + $ARGS.positional)
+      | .permissions.deny = ((.permissions.deny // []) + [$ARGS.positional[] as $p | ("Edit", "Write") | "\(.)(/\($p))", "\(.)(/\($p)/**)"])' \
+      "${args[own]}" --args "${resolved[@]}" > "$merged" && [ -s "$merged" ] || { echo "claude-run: can't add the read-only paths to ${args[own]}; not running unguarded" >&2; exit 1; }
+    args[own]=$merged
+  else sandbox=(sandbox-exec -p "$prof"); fi
   RO=$'\n\nThese paths judge or run this fleet and are read-only in this run; a write there fails by design. A change one needs goes to whoever your charter names for it, never around the block:'"$RO"
 fi
 notes=(); [ "$LOOP" = adhoc ] || for f in "$OPS/inboxes/$LOOP"/*; do [ -f "$f" ] && ((${#notes[@]} < 20)) && notes+=("$f"); done  # the rest wait
