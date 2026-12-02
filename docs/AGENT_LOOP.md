@@ -90,13 +90,13 @@ A charter or an Orders file changes only through a PR, never by a direct push, h
 
 ## Report
 
-`docs/ops-reports/YYYY-MM-DD.md`. Delete reports older than the last 3 in the same commit (git keeps them). Hard cap: 80 lines, no line over about 300 characters. State each number once.
+`docs/ops-reports/YYYY-MM-DD.md`. Delete reports older than the last 3 in the same commit (git keeps them). Hard cap: 80 lines, no line over about 300 characters. State each number once. Write it for someone who hasn't read this charter, by the [reports a person reads](https://github.com/albertnahas/agent-ops-factory/blob/main/docs/FACTORY_PLAYBOOK.md#reports-a-person-reads) rule.
 
 1. **TLDR:** at most 3 bullets.
 2. **KPIs:** one table: KPI | today | baseline | 7-day trend | status.
 3. **Findings:** ranked, max 5, each with its evidence and a proposed action.
 4. **Actions taken:** PRs opened, merged, closed or left open, each with its grade.
-5. **Escalations:** only what the human must decide or do, each line naming that ask and its date. Re-test every carried line each run and close the ones whose ask is gone, by the [escalation ledger](https://github.com/albertnahas/agent-ops-factory/blob/main/docs/FACTORY_PLAYBOOK.md#the-escalation-ledger) rule.
+5. **Escalations:** only what the human must decide or do. Each line says what happened, why it matters, the ask and by when. Re-test every carried line each run and close the ones whose ask is gone, by the [escalation ledger](https://github.com/albertnahas/agent-ops-factory/blob/main/docs/FACTORY_PLAYBOOK.md#the-escalation-ledger) rule.
 6. **Orders requests:** changes you want to Orders lines you didn't write, each with the number behind it. Your parent answers. Leave out if none.
 7. **Handoff:** what tomorrow's run should check.
 

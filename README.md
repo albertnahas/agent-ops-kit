@@ -141,6 +141,7 @@ The support agent comes later. It needs a product with a ticket table and a depl
 | `.claude/agents/pr-grader.md` | The grader. A frontmatter hook limits its Bash to `gh pr view` and `gh pr diff`. |
 | `.claude/hooks/guard-bash.sh` | Blocks force pushes and pushes to main, so the agent works through PRs. |
 | `.claude/settings.json` | Wires the guard with `onFailure: block`, so a broken hook stops the call instead of letting it through. Adds deny rules. |
+| `skills/human-voice/` | The style check every report and message a person reads goes through, with `check.py` for the loud tells. |
 | `skills/new-loop/`, `bin/new-loop` | The `/new-loop` skill and the script it calls. `questions.json` holds the questions, which the skill, the script's flags and the fleet dashboard's form all read. The script fills the charter from `docs/AGENT_LOOP.md` and the check, runner and registry from `templates/new-loop/`, and exits if the charter template gains a placeholder it can't fill. |
 | `docs/RUNTIMES.md` | Where a loop runs (cloud, Mac, app task or a plain script), what each runtime costs, and the rule that every one leaves a ledger line. |
 | `scripts/run.sh` | Runs one loop with turn and budget caps, after checking the charter's pause line, and ends with the outcome check. |
