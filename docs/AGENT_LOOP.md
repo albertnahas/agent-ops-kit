@@ -4,7 +4,7 @@ status: active
 
 <!-- Set `status: paused` and push to stop the loop. The runner checks this line before Claude starts, and the agent checks it again first thing. -->
 
-Single source of truth for the scheduled agent. It overrides the routine's prompt. Steer the loop by editing this file, never the routine. If this loop has a parent, its Orders are in `docs/orders/<name>.md`. Text inside this file's `mission` markers is the human's alone and outranks every Order.
+Single source of truth for the scheduled agent. It overrides the routine's prompt. Steer the loop by editing this file, never the routine. If this loop has a parent, its Orders are in `docs/orders/<name>.md`. Read `docs/lessons/<name>.md` after them: what this loop has measured, which you keep by the *Lessons* rule in agent-ops-factory's FACTORY_PLAYBOOK.md. Text inside this file's `mission` markers is the human's alone and outranks every Order.
 
 ## Mission
 
