@@ -55,4 +55,6 @@ expect "score never fails a run on a bad score" "bin/score --rubric note $A/bad1
 out=$(OPS_LOOP=demo bin/ops-check -- false)
 expect "ops-check scores a loop with a binding and keeps its outcome" "grep -q '^quality: ' <<<\"\$out\" && tail -1 $AGENT_OPS_DIR/runs.jsonl | jq -e '.check == \"fail\"' >/dev/null"
 expect "ops-check leaves a loop with no binding alone" "! OPS_LOOP=other bin/ops-check -- true | grep -q quality"
+printf '{"rubric": "note", "collect": "true", "cwd": "%s"}\n' "$A" > $E/loops/idle.json
+expect "a run that produced nothing logs no Quality" "n=\$(wc -l < $AGENT_OPS_DIR/quality.jsonl); bin/score idle | grep -q 'nothing to score' && [ \$(wc -l < $AGENT_OPS_DIR/quality.jsonl) = \$n ]"
 exit $fail

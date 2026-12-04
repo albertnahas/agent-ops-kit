@@ -125,7 +125,7 @@ def trusted(r):
 
 
 def score(r, paths, loop):
-    if not paths: die(f"{loop}: no artifacts to score")
+    if not paths: return print(f"score: {loop} produced nothing to score this run")
     cache, counts, cost, good, fails = cached(), trusted(r), 0.0, 0, []
     for p in paths:
         failed = False
