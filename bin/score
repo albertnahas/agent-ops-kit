@@ -126,7 +126,7 @@ def trusted(r):
 
 def score(r, paths, loop):
     if not paths: return print(f"score: {loop} produced nothing to score this run")
-    cache, counts, cost, good, fails = cached(), trusted(r), 0.0, 0, []
+    cache, counts, cost, good, fails, advisory = cached(), trusted(r), 0.0, 0, set(), set()
     for p in paths:
         failed = False
         for c in r["criteria"]:
@@ -135,14 +135,14 @@ def score(r, paths, loop):
             if row["verdict"] == "fail":
                 counted = c["id"] in counts
                 failed |= counted
-                fails.append(c["id"])
+                (fails if counted else advisory).add(c["id"])
                 print(f"{'fail' if counted else 'advisory'}  {c['id']}  {p}: {row['evidence'][:160]}")
             elif row["verdict"] == "unknown":
                 print(f"unknown  {c['id']}  {p}: {row['evidence'][:160]}")
         good += not failed
     quality = round(100 * good / len(paths), 1)
     append(OPS / "quality.jsonl", {"date": now(), "loop": loop, "rubric": r["name"], "quality": quality, "bar": r.get("bar"),
-                                   "artifacts": len(paths), "failed": sorted(set(fails)), "counted": sorted(counts),
+                                   "artifacts": len(paths), "failed": sorted(fails), "advisory": sorted(advisory), "counted": sorted(counts),
                                    "cost": round(cost, 4)})
     print(f"quality: {quality} higher" + (f" {r['bar']}" if r.get("bar") is not None else ""))
 

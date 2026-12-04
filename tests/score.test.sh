@@ -30,7 +30,7 @@ echo "fine" > $A/good1; echo "also fine" > $A/good2; echo "BAD note" > $A/bad1; 
 out=$(bin/score --rubric note $A/good1 $A/bad1 $A/dash)
 expect "a code fail counts, an uncalibrated judge fail is advisory" "grep -q '^fail  no-dash' <<<\"\$out\" && grep -q '^advisory  clear' <<<\"\$out\""
 expect "Quality is the share of artifacts with no counted fail, against the bar" "grep -qx 'quality: 66.7 higher 80' <<<\"\$out\""
-expect "quality.jsonl logs the score, its cost and which criteria counted" "tail -1 $AGENT_OPS_DIR/quality.jsonl | jq -e '.quality == 66.7 and .cost == 0.03 and .counted == [\"no-dash\"]' >/dev/null"
+expect "quality.jsonl logs the score, its cost, the counted and the advisory fails" "tail -1 $AGENT_OPS_DIR/quality.jsonl | jq -e '.quality == 66.7 and .cost == 0.03 and .counted == [\"no-dash\"] and .failed == [\"no-dash\"] and .advisory == [\"clear\"]' >/dev/null"
 calls=$(wc -l < $CALLS)
 bin/score --rubric note $A/good1 $A/bad1 $A/dash >/dev/null
 expect "a rerun reads cached verdicts and calls no judge" "[ \$(wc -l < $CALLS) = $calls ]"
