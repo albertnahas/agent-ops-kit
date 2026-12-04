@@ -15,7 +15,7 @@
 # at most 20 a run, and are deleted once the run succeeds; a note that lands during the run waits for the next one. The line logs how many
 # notes came (`inbox`) and how long the oldest had waited (`waited_s`), the fleet's idle-ready time. Each handled note's sender
 # then gets a receipt through $WAKE_CMD (default: the wake beside this script) carrying the run's reply, which starts the
-# sender only when its note said `await: yes`. Receipts, and notes from a person (session), get no receipt. Every sender of
+# sender only when its note said `await: yes`. Receipts, and notes from a person (session, or you), get no receipt. Every sender of
 # the batch sees the whole reply; a receipt wake refuses goes to stderr and is dropped. Notes reach the run in its user turn
 # (stdin, before the prompt), never the system prompt, so they carry no more authority than any other input; a run with
 # notes therefore doesn't read the caller's stdin.
@@ -103,7 +103,7 @@ if ((${#notes[@]})) && [ $code = 0 ] && jq -e '.is_error != true' <<<"$out" >/de
   for f in "${notes[@]}"; do
     # header lines sit between the subject and the first blank line
     head=$(sed '1d;/^$/q' "$f"); from=$(sed -n 's/^from: //p' <<<"$head" | head -1)
-    [[ -z $from || $from = session ]] || grep -qx 'receipt: yes' <<<"$head" && continue
+    [[ -z $from || $from = session || $from = you ]] || grep -qx 'receipt: yes' <<<"$head" && continue
     await=0; grep -qx 'await: yes' <<<"$head" && await=1
     WAKE_FROM=$LOOP WAKE_RECEIPT=1 WAKE_AWAIT= WAKE_START=$await "${WAKE_CMD:-$(dirname "$0")/wake}" "$from" "re: $(head -1 "$f")" "$reply" >/dev/null
   done
