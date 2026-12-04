@@ -80,4 +80,8 @@ T=bin/score-text; printf '# Title\nDeadline: x\nReply via: https://a\nhello worl
 expect "score-text: head lines, forbid after a marker, skip, require, words and line length" "$T --head '^# ' --head '^Deadline' $A/t.md && ! $T --head '^Nope' $A/t.md >/dev/null && ! $T --after '^Reply via' --forbid '—' $A/t.md >/dev/null && $T --after '^Reply via' --skip '^\\[Albert' --forbid 'fill' $A/t.md && ! $T --require 'absent' $A/t.md >/dev/null && $T --words 1 30 $A/t.md && ! $T --words 50 60 $A/t.md >/dev/null && ! $T --max-line 5 $A/t.md >/dev/null"
 out=$($T --forbid 'hello' --words 50 60 $A/t.md)
 expect "score-text says why it fails" "grep -q 'has .hello.; [0-9]* words, not 50 to 60' <<<\"\$out\""
+echo '{"max_cost": 0}' > $E/limits.json; echo "BAD fourth" > $A/bad4
+expect "evals/limits.json sets the fleet's judge budget, and 0 turns judges off" "bin/score --rubric note $A/bad4 | grep -q 'not judged: past'"
+expect "the environment overrides limits.json" "SCORE_MAX_COST=1 bin/score --rubric note $A/bad4 | grep -q '^advisory  clear'"
+rm $E/limits.json
 exit $fail
