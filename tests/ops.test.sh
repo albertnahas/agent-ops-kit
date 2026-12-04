@@ -44,6 +44,13 @@ printf '#!/bin/sh\nprintf %%s '"'"'{"result":"Done.\\narm: A\\n**arm: B**\\nharm
 PATH="$stub:$PATH" OPS_LOOP=split bin/claude-run -p hi >/dev/null 2>&1
 expect "claude-run logs the last arm line as arm" "grep '\"loop\":\"split\"' $AGENT_OPS_DIR/runs.jsonl | jq -e '.arm == \"B\"' >/dev/null"
 expect "a run with no arm line logs no arm" "grep '\"loop\":\"rubbed\"' $AGENT_OPS_DIR/runs.jsonl | jq -e 'has(\"arm\") | not' >/dev/null"
+printf '#!/bin/sh\nprintf %%s '"'"'{"result":"ok","subtype":"success","is_error":false,"total_cost_usd":0.5,"modelUsage":{"claude-opus-5-5":{"costUSD":0.4},"claude-haiku-5-5":{"costUSD":0.1},"odd":{"costUSD":"x"}}}'"'"'\n' > "$stub/claude"
+PATH="$stub:$PATH" OPS_LOOP=models bin/claude-run -p hi >/dev/null 2>&1
+expect "claude-run logs each model's cost, and leaves out one with no number" "grep '\"loop\":\"models\"' $AGENT_OPS_DIR/runs.jsonl | jq -e '.models == {\"claude-opus-5-5\":0.4,\"claude-haiku-5-5\":0.1} and .cost == 0.5' >/dev/null"
+expect "a run with no model usage logs no models" "grep '\"loop\":\"rubbed\"' $AGENT_OPS_DIR/runs.jsonl | jq -e 'has(\"models\") | not' >/dev/null"
+printf '#!/bin/sh\nprintf %%s '"'"'{"result":"ok","subtype":"success","is_error":false,"total_cost_usd":0.2,"modelUsage":"broken"}'"'"'\n' > "$stub/claude"
+PATH="$stub:$PATH" OPS_LOOP=oddusage bin/claude-run -p hi >/dev/null 2>&1
+expect "model usage of an odd shape still logs the run" "grep '\"loop\":\"oddusage\"' $AGENT_OPS_DIR/runs.jsonl | jq -e '.cost == 0.2 and (has(\"models\") | not)' >/dev/null"
 # why a run failed: the real limit text of 29 Nov 2026 at its real end (10:40:10) resets at 11:00 that day, local time in any timezone
 said() {  # text, run end (local time): the reason fields of the line claude-run logs
   jq -n --arg r "$1" '{result:$r,subtype:"success",is_error:true,session_id:"s-2",num_turns:3,total_cost_usd:1.5}' > "$stub/said.json"
