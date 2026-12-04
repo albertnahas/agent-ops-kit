@@ -99,6 +99,11 @@ expect "an unreadable registry is an alert, and every loop still alerts" "AGENT_
 chmod 644 "$reg/R.md"; printf '# Loops\n\n| Loop |\n|---|\n| kept |\n' > "$reg/R.md"
 expect "a registry with no Registry or Services table is an alert, and every loop still alerts" "AGENT_OPS_DIR=$reg AGENT_OPS_REGISTRY=$reg/R.md bin/heartbeat.py | tail -1 | jq -e '.alerts | index(\"registry\") and index(\"check:gone\")' >/dev/null"
 rm -rf "$reg"
+# a chief's runner runs the heartbeat beside the scheduled one; the lock makes them take turns
+dr=$(mktemp -d); echo "{\"loop\":\"w\",\"date\":\"$(day 0)\",\"check\":\"fail\"}" > "$dr/runs.jsonl"
+for i in 1 2 3; do AGENT_OPS_DIR=$dr AGENT_OPS_NOTIFY="sh -c 'sleep 1; echo sent >> $dr/sends2' n" bin/heartbeat.py >/dev/null & done; wait
+expect "of three side-by-side heartbeats with a fresh alert, exactly one sends it" "[ \$(wc -l < $dr/sends2) = 1 ]"
+rm -rf "$dr"
 h=$(mktemp -d); echo "{\"loop\":\"x\",\"date\":\"$(day 1)\",\"check\":\"fail\"}" > "$h/runs.jsonl"; AGENT_OPS_DIR=$h bin/heartbeat.py >/dev/null
 echo "{\"loop\":\"x\",\"date\":\"$(day 0)\",\"check\":\"fail\"}" >> "$h/runs.jsonl"
 expect "a check failing again the next day is held too" "[ \"\$(AGENT_OPS_DIR=$h bin/heartbeat.py | tail -1 | jq -c .sent)\" = '[]' ]"; rm -rf "$h"

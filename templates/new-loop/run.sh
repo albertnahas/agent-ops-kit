@@ -13,8 +13,8 @@ if ! grep -q '^status: active' "$charter"; then
   exit 0
 fi
 
-bin/claude-run -p "Read $charter and run it." \
-  --max-turns {{turns}} \
+{{first}}bin/claude-run -p "Read $charter and run it." \
+{{alerts}}  --max-turns {{turns}} \
   --max-budget-usd {{budget}} \
   --permission-mode auto \
   --permission-prompts none \

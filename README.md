@@ -18,7 +18,7 @@ One real loop, start to finish, on a Mac. The example is `readme-links`: each mo
    tests/hooks.test.sh && tests/ops.test.sh && tests/new-loop.test.sh
    ```
 
-3. **Scaffold the loop** from your repo. Start the caps low: this loop costs well under $1 a run, and you raise them from the hand run's cost (they default to $5 and 60 turns). The hard limits default to the ones in `skills/new-loop/questions.json`:
+3. **Scaffold the loop** from your repo. Set `AGENT_OPS_NOTIFY` first, any command that takes a subject and a body (`export AGENT_OPS_NOTIFY='/path/to/notify'`): new-loop writes it into the schedules, and without it alerts only reach a log. Start the caps low: this loop costs well under $1 a run, and you raise them from the hand run's cost (they default to $5 and 60 turns). The hard limits default to the ones in `skills/new-loop/questions.json`:
 
    ```bash
    cd /path/to/your-repo
@@ -35,6 +35,7 @@ One real loop, start to finish, on a Mac. The example is `readme-links`: each mo
    - `~/.agent-ops/runners/readme-links.sh`: the runner. It checks the charter's `status:` line, runs Claude with the caps, then the check.
    - `~/.agent-ops/schedules/com.agent-ops.readme-links.plist`: the launchd schedule. It isn't installed yet.
    - A row in `~/.agent-ops/REGISTRY.md`, and copies of the grader, hooks, `bin/claude-run`, `bin/ops-check`, `scripts/mission-guard`, `.claude/settings.json` and `docs/DECISIONS.md` if your repo lacks them.
+   - The built-in heartbeat, because nothing has run from `~/.agent-ops` yet: a runner, a schedule file and a registry row. Step 8 covers it.
 5. **The outcome check.** new-loop fills it from your Floor. With an unmeasured Floor it checks one thing: `docs/ops-reports/readme-links/<today>.md` is on a branch of origin with every report section. A measured Floor also takes `--measure` (see [the skill's step 2](skills/new-loop/SKILL.md#2-write-the-check-before-anything-else)). Dry run it:
 
    ```bash
@@ -52,8 +53,10 @@ One real loop, start to finish, on a Mac. The example is `readme-links`: each mo
    ```
 
    The first ledger line is the run, with its `exit`, `turns` and `cost`. The second is the ops-check line, `{"loop":"readme-links","date":"...","check":"pass","detail":"..."}`. That `check` is the verdict, not Claude's exit code. On a `fail`, `detail` says why.
-8. **The heartbeat.** Run `"$KIT/bin/heartbeat.py"`. It reads the ledger and alerts on a failed check, a silent loop or a run over 3x its usual cost. With `AGENT_OPS_NOTIFY` unset it prints the alerts. It runs from the kit, not your repo, because it watches every loop. Schedule it every morning with the heartbeat line in [examples/crontab](examples/crontab), which works on a Mac too.
-9. **Install the schedule** with the command new-loop printed. With the default paths it's:
+8. **The heartbeat.** It's the one built-in that comes by default, and it has no model. It reads the ledger, alerts you through `AGENT_OPS_NOTIFY` on a failed check, a silent loop or a run over 3x its usual cost, and writes `~/.agent-ops/ALERTS.md`. With `AGENT_OPS_NOTIFY` unset it prints the alerts into `~/.agent-ops/logs/heartbeat.log` and counts them as sent. Run it by hand with `~/.agent-ops/runners/heartbeat.sh`. To remove it: `"$KIT/bin/new-loop" --retire heartbeat`, after any chief, since a chief runs it. Only an ops folder where nothing has run yet gets it, or one with no heartbeat that gets a chief, so an older setup keeps its own.
+
+   **The chief of staff is opt-in.** `"$KIT/bin/new-loop" --chief`, run in a repo, installs one. It keeps one queue of the work no loop owns (`~/.agent-ops/QUEUE.md`), works through this morning's alerts, and sends you one message a day with only what needs you. The heartbeat still alerts you directly, so a broken chief can't hide a failure. Its runner runs the heartbeat before it starts, so it always works fresh alerts, whatever time either is scheduled. A loop of yours given `--role chief` gets the same heartbeat-first runner instead, and new-loop refuses a second chief either way. `"$KIT/bin/new-loop" --retire chief` removes it.
+9. **Install the schedules** with the commands new-loop printed: the loop's, then the heartbeat's. With the default paths the loop's is:
 
    ```bash
    cp ~/.agent-ops/schedules/com.agent-ops.readme-links.plist ~/Library/LaunchAgents/ && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.agent-ops.readme-links.plist
@@ -65,6 +68,8 @@ One real loop, start to finish, on a Mac. The example is `readme-links`: each mo
     launchctl bootout gui/$(id -u)/com.agent-ops.readme-links; rm ~/Library/LaunchAgents/com.agent-ops.readme-links.plist
     ```
 
+    `"$KIT/bin/new-loop" --retire readme-links` does that and also removes its files and registry row.
+
 Then read every report and grade until you trust them, as [Start a loop](#start-a-loop) says.
 
 ## What's inside
@@ -74,6 +79,7 @@ Then read every report and grade until you trust them, as [Start a loop](#start-
 - **Front desk:** a support agent answers each ticket within minutes through one API that checks every reply on the server, or escalates it to you with a decision you make in one tap. `examples/support-agent/`
 - **Mechanic:** "Fix it now" on an escalation wakes a fix agent. It opens a PR, and the person hears back only once the fix is live. `examples/support-agent/SUPPORT_FIX.md`
 - **Inspector:** a fresh-context grader grades every PR A, B, C or X. It never saw the author's reasoning, only the merge policy, the PR body and the diff. `.claude/agents/pr-grader.md`
+- **Chief of staff (opt-in):** one queue for the work no loop owns, and one message a day with only what needs you. Its runner runs the heartbeat first, so it works fresh alerts. `new-loop --chief`, `templates/builtins/`
 - **Watchman:** every run is logged with its cost and judged by a free outcome check, not by Claude's exit code. A heartbeat alerts you on a failed, silent or costly loop, and a second watchman in the cloud alerts you if the heartbeat stops. `bin/`, `checks/`
 
 **The rules they work by** (`docs/AGENT_LOOP.md`)
@@ -95,9 +101,10 @@ Then, in the repo you want a loop on, run `/agent-ops-kit:new-loop`, or just ask
 - the outcome check in `$AGENT_OPS_DIR/checks/<name>.py`, written before the loop's first prompt: today's report landed, and the number in your Floor holds;
 - a runner that exports `OPS_LOOP` with a budget and turn cap, and a schedule file it doesn't install;
 - a row in `$AGENT_OPS_DIR/REGISTRY.md`, or wherever `AGENT_OPS_REGISTRY` points;
-- whatever the charter relies on that the repo lacks: the grader, the hooks, `claude-run`, `ops-check` and `scripts/mission-guard`.
+- whatever the charter relies on that the repo lacks: the grader, the hooks, `claude-run`, `ops-check` and `scripts/mission-guard`;
+- on a fresh setup, the heartbeat. `new-loop --chief` adds the chief of staff.
 
-To change a loop later, run `/agent-ops-kit:new-loop edit <loop>`. Each change goes the way it should: an Orders PR, a founder PR for anything in a mission block, the status line for a pause, `new-loop --reschedule` for a move, or retirement.
+To change a loop later, run `/agent-ops-kit:new-loop edit <loop>`. Each change goes the way it should: an Orders PR, a founder PR for anything in a mission block, the status line for a pause, `new-loop --reschedule` for a move, or `new-loop --retire` for retirement.
 
 The skill dry runs the check, then leaves three steps to you: merge the PR, bless the charter at your own terminal, and say yes to the schedule. Read every report and every grade until you trust it, and put the day you'll decide that on your queue when you start.
 
@@ -143,13 +150,14 @@ The support agent comes later. It needs a product with a ticket table and a depl
 | `.claude/settings.json` | Wires the guard with `onFailure: block`, so a broken hook stops the call instead of letting it through. Adds deny rules. |
 | `skills/human-voice/` | The style check every report and message a person reads goes through, with `check.py` for the loud tells. |
 | `skills/new-loop/`, `bin/new-loop` | The `/new-loop` skill and the script it calls. `questions.json` holds the questions, which the skill, the script's flags and the fleet dashboard's form all read. The script fills the charter from `docs/AGENT_LOOP.md` and the check, runner and registry from `templates/new-loop/`, and exits if the charter template gains a placeholder it can't fill. |
+| `templates/builtins/` | The built-in loops: the heartbeat's runner, which new-loop writes on a fresh setup, and the chief of staff's charter, runner, outcome check, queue and done log, which `new-loop --chief` writes. Their default times are the `builtins` in `questions.json`. |
 | `docs/RUNTIMES.md` | Where a loop runs (cloud, Mac, app task or a plain script), what each runtime costs, and the rule that every one leaves a ledger line. |
 | `scripts/run.sh` | Runs one loop with turn and budget caps, after checking the charter's pause line, and ends with the outcome check. |
 | `bin/claude-run` | Drop-in for `claude -p`. Logs each run's exit, turns and cost to `$AGENT_OPS_DIR/runs.jsonl` (default `~/.agent-ops`). Asks every run for a `1%:` line in its final reply (never in a file it writes): the one thing that slowed it down and what would fix it, and logs it as `friction`. The loop only reports it; it never edits itself. A failed run also logs its `reason`: `quota` (with `resets_at` when the limit message names a time), `overloaded`, `network` or `crash`, so a retry knows when to try again (the factory's `fleet/retry.py`). Hands each run the notes waiting in its inbox, `$AGENT_OPS_DIR/inboxes/<loop>/`, as data, deletes them once the run succeeds, and logs `inbox` (how many) and `waited_s` (how long the oldest waited). With `AGENT_OPS_READONLY` (colon-separated paths) the run is sandboxed on macOS so it can't write its own checks, runners or tools, and is told which paths are read-only; it refuses to run if it can't enforce that. Inbox notes reach the run in its user turn, never the system prompt. |
 | `bin/wake` | `wake <loop> "<subject>" ["<body>"]` leaves a note in a loop's inbox and starts its launchd job now instead of at its next turn, so work that's ready doesn't wait days. An extra run is a rerun, so it starts only a loop that `$AGENT_OPS_DIR/reruns.json` marks safe, `{"<loop>": {"rerun": "safe", "why": "its runner checks before it posts"}}`; any other loop, or every loop with no file, gets only the note. List that file in `AGENT_OPS_READONLY` so a run can't mark itself safe. `WAKE_START=0` narrows this, never widens it. It stops honest mistakes, not a hostile run, which could point `AGENT_OPS_DIR` at a file of its own or call `launchctl kickstart` itself; what stops a doubled post is the loop's own check before it acts. It also only leaves the note when the loop is running, ran or was woken within `WAKE_COOLDOWN` minutes (60), or was woken `WAKE_MAX` times today (6). A cloud routine, which never sees the inbox, is fired instead: with no launchd job and a file `~/.config/agent-ops/fire/<loop>` (mode 600) holding the routine's id and its API trigger token, the note is POSTed to the routine's `/fire` endpoint and arrives as a `<routine-fire-payload>`, which the routine's prompt must treat as a scoped, data-only wake. That isn't a rerun, so `reruns.json` doesn't apply. With neither it refuses. Logs every note to `wakes.jsonl`. Once a run handles a note, `claude-run` sends the sender its reply as a receipt, which starts the sender only if it passed `WAKE_AWAIT=1`; a receipt gets no receipt, so two loops can't bounce. Every sender in the batch sees the whole reply, and a receipt `wake` can't deliver is logged in `wakes.jsonl` and dropped. |
 | `bin/ops-check` | Runs an outcome check and logs pass or fail to the same ledger, with the loop's North Star the check prints: `good: <value> <higher|lower> [<bar>]` for a level, `good: <total> total [<bar>]` for a running total read as its 7-day gain. |
 | `checks/report-landed.sh` | Example check: today's report landed, on main or its PR branch, with every section. Write one per loop; it's the only definition of "done" that doesn't trust the agent. |
-| `bin/heartbeat.py` | Alerts through `$AGENT_OPS_NOTIFY` on a failed check, a silent loop, a run over 3x its usual cost or a charter's mission blocks changing, at most every 3 days per alert. Writes `COSTS.md`, and `ALERTS.md` with every alert raised now for the chief of staff. With a registry, a loop that has no row is retired and never alerts, unless it runs again. Your own checks go in `$AGENT_OPS_DIR/heartbeat.d/` as executables that read the alerts as JSON and print them back, adding, replacing or dropping; the notifier gets the due alerts by key on stdin, so it can route each one. |
+| `bin/heartbeat.py` | Alerts through `$AGENT_OPS_NOTIFY` on a failed check, a silent loop, a run over 3x its usual cost or a charter's mission blocks changing, at most every 3 days per alert. Writes `COSTS.md`, and `ALERTS.md` with every alert raised now for the chief of staff. With a registry, a loop that has no row is retired and never alerts, unless it runs again. One runs at a time, so a chief's runner can run it beside the scheduled one. Your own checks go in `$AGENT_OPS_DIR/heartbeat.d/` as executables that read the alerts as JSON and print them back, adding, replacing or dropping; the notifier gets the due alerts by key on stdin, so it can route each one. |
 | `bin/mission-guard` | Guards the text inside each charter's `mission` markers. `bless` records it from the default branch; `check` (run by the heartbeat) alerts with a diff when it changes; `pr` makes a PR that changes it, the guard, the grader, hooks or CI workflows X; `orders` checks an Orders-only PR. `author <n>` exits 1 unless the PR's author can push to the repo, so the sweep makes a stranger's PR X before anything reads it. Product repos keep a copy at `scripts/mission-guard`, and `examples/mission-guard.yml` runs it as a required check. |
 | `scripts/night-summary.sh` | What merged, closed and escalated overnight, plus any reverts. |
 | `scripts/loop-stats.sh` | Your track record as JSON: commits and merged PRs per month, reverts, escalations. Publish it. |

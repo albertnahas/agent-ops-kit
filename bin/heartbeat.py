@@ -8,8 +8,9 @@ Reads $AGENT_OPS_DIR/runs.jsonl (written by claude-run and ops-check) and alerts
 Runs logged as adhoc (claude-run or ops-check with no loop name) are no loop: they count in COSTS.md and never alert.
 With a registry ($AGENT_OPS_REGISTRY, default $AGENT_OPS_DIR/REGISTRY.md), a loop with no row in its Registry or Services
 table is retired: it never alerts, unless it ran after the registry's last edit, which is an unregistered alert.
+One heartbeat runs at a time (it locks $AGENT_OPS_DIR/alerts.json), so one a chief runs beside a scheduled one can't double-send.
 Also runs bin/mission-guard check and alerts when a blessed charter's marked blocks drifted.
-Writes COSTS.md and ALERTS.md (every alert raised now, for the chief of staff, which runs after it), sends each alert at most every 3 days through $AGENT_OPS_NOTIFY (a command
+Writes COSTS.md and ALERTS.md (every alert raised now, for the chief of staff, whose runner runs the heartbeat first), sends each alert at most every 3 days through $AGENT_OPS_NOTIFY (a command
 called with a subject and a body; unset, it prints them), then logs its own line: pass, or fail
 when the notifier failed. If $AGENT_OPS_DIR is itself a git repo with a remote, it commits
 runs.jsonl, COSTS.md, ALERTS.md and what hooks name, nothing else, and pushes (runs.jsonl merges as a union, so two writers
@@ -29,8 +30,14 @@ from pathlib import Path
 
 OPS = Path(os.environ.get("AGENT_OPS_DIR", Path.home() / ".agent-ops"))
 LEDGER = OPS / "runs.jsonl"
+OPS.mkdir(parents=True, exist_ok=True)
 now = dt.datetime.now()
 alerts = {}
+run_lock = (OPS / "alerts.json").open("a")  # one run at a time on its own state, so two never send the same alerts
+for _ in range(600):
+    try: fcntl.flock(run_lock, fcntl.LOCK_EX | fcntl.LOCK_NB); break
+    except BlockingIOError: time.sleep(1)
+else: alerts["heartbeat-lock"] = "Another heartbeat has held its lock for 10 minutes, so this one ran beside it. The other may be stuck: look at its process."
 
 def when(date):
     """A ledger date as local time without a zone, so writers with and without offsets compare; None if it isn't one.
@@ -139,23 +146,22 @@ rows = ["| loop | runs 7d | failed 7d | denied calls 7d | cost 7d | cost 30d | l
 for loop, rs in sorted(by_loop.items(), key=lambda kv: -cost(kv[1], 30)):
     week = [r for r in rs if r["at"] >= since(7)]
     rows.append(f"| {loop} | {sum('check' not in r for r in week)} | {sum(map(failed, week))} | {sum(r.get('denials') or 0 for r in week)} | ${cost(rs, 7):.2f} | ${cost(rs, 30):.2f} | {rs[-1]['at']:%Y-%m-%dT%H:%M} |")
-OPS.mkdir(parents=True, exist_ok=True)
 (OPS / "COSTS.md").write_text(f"# Loop runs and cost\n\nUpdated {now:%Y-%m-%d %H:%M} by heartbeat.py. Cost is Claude's API-equivalent estimate; paid APIs a loop calls are not in it.\n\n" + "\n".join(rows) + "\n")
 (OPS / "ALERTS.md").write_text(f"# Heartbeat alerts\n\nUpdated {now:%Y-%m-%d %H:%M} by heartbeat.py: every alert raised now, sent or held.\n" +
                                "".join(f"\n## {k}\n\n" + "".join(f"> {l}".rstrip() + "\n" for l in v.splitlines()) for k, v in alerts.items()))  # quoted, so a diff line is never a heading
 
 state_file = OPS / "alerts.json"
-state = json.loads(state_file.read_text()) if state_file.exists() else {}
+state = json.loads(state_file.read_text().strip() or "{}")  # the lock made it, empty
 due = {k: v for k, v in alerts.items() if k not in state or now - dt.datetime.fromisoformat(state[k]) > dt.timedelta(days=3)}
 undelivered = None
 if due:
     subject, body = f"{len(due)} loop alert(s)", "\n\n".join(due.values())
     notify = os.environ.get("AGENT_OPS_NOTIFY")
     try:
-        sent = subprocess.run([*shlex.split(notify), subject, body] if notify else ["printf", "%s\n\n%s\n", subject, body], input=json.dumps(due), stderr=subprocess.PIPE, text=True)
+        sent = subprocess.run([*shlex.split(notify), subject, body] if notify else ["printf", "%s\n\n%s\n", subject, body], input=json.dumps(due), stderr=subprocess.PIPE, text=True, timeout=300)
         undelivered = sent.returncode and f"the notifier exited {sent.returncode}: {sent.stderr.strip()[-200:]}"
-    except (OSError, ValueError) as e:  # a notifier that won't start, or AGENT_OPS_NOTIFY that won't parse
-        undelivered = f"the notifier didn't start: {e}"
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:  # a notifier that won't start or finish, or AGENT_OPS_NOTIFY that won't parse
+        undelivered = f"the notifier didn't start or finish: {e}"
     if not undelivered:
         state.update({k: now.isoformat() for k in due})
 state_file.write_text(json.dumps({k: v for k, v in state.items() if k in alerts}))  # resolved alerts can fire again
