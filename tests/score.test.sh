@@ -57,4 +57,7 @@ expect "ops-check scores a loop with a binding and keeps its outcome" "grep -q '
 expect "ops-check leaves a loop with no binding alone" "! OPS_LOOP=other bin/ops-check -- true | grep -q quality"
 printf '{"rubric": "note", "collect": "true", "cwd": "%s"}\n' "$A" > $E/loops/idle.json
 expect "a run that produced nothing logs no Quality" "n=\$(wc -l < $AGENT_OPS_DIR/quality.jsonl); bin/score idle | grep -q 'nothing to score' && [ \$(wc -l < $AGENT_OPS_DIR/quality.jsonl) = \$n ]"
+cp $E/rubrics/note.json $E/rubrics/memo.json
+printf '[{"rubric": "note", "collect": "ls good1", "cwd": "%s"}, {"rubric": "memo", "collect": "ls dash", "cwd": "%s"}]\n' "$A" "$A" > $E/loops/both.json
+expect "a binding with two parts pools their artifacts into one Quality, criteria named by rubric" "bin/score both | grep -q '^fail  memo/no-dash' && tail -1 $AGENT_OPS_DIR/quality.jsonl | jq -e '.rubric == \"note+memo\" and .quality == 50 and .artifacts == 2 and .failed == [\"memo/no-dash\"]' >/dev/null"
 exit $fail

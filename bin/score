@@ -9,7 +9,8 @@ score asks whether the output is good, against a rubric of binary criteria, and 
 Files, all under $AGENT_OPS_DIR/evals (keep it out of the loops' reach: list it in AGENT_OPS_READONLY):
   rubrics/<name>.json   {"bar": 80, "criteria": [{"id", "rule", "code": "<command>"} | {"id", "rule", "judge": "<yes/no question>"}],
                          "trust": {"each": 10, "tpr": 0.8, "tnr": 0.8}}   (trust is optional; those are the defaults)
-  loops/<loop>.json     {"rubric": "<name>", "collect": "<shell command printing the run's artifact paths, one a line>", "cwd": "<dir>"}
+  loops/<loop>.json     {"rubric": "<name>", "collect": "<shell command printing the run's artifact paths, one a line>", "cwd": "<dir>"},
+                        or a list of those when a run makes more than one kind of thing (its PRs and its report)
   labels/<name>.jsonl   {"artifact": "<path>", "criterion": "<id>", "label": "pass"|"fail"}: a person's verdicts
 
 A criterion is binary. A code criterion runs its command with the artifact's path appended: exit 0 passes, 1 fails, anything
@@ -124,38 +125,52 @@ def trusted(r):
     return ok
 
 
-def score(r, paths, loop):
-    if not paths: return print(f"score: {loop} produced nothing to score this run")
-    cache, counts, cost, good, fails, advisory = cached(), trusted(r), 0.0, 0, set(), set()
-    for p in paths:
-        failed = False
-        for c in r["criteria"]:
-            row = verdict(r, c, p, loop, cache)
-            cost += row["cost"]
-            if row["verdict"] == "fail":
-                counted = c["id"] in counts
-                failed |= counted
-                (fails if counted else advisory).add(c["id"])
-                print(f"{'fail' if counted else 'advisory'}  {c['id']}  {p}: {row['evidence'][:160]}")
-            elif row["verdict"] == "unknown":
-                print(f"unknown  {c['id']}  {p}: {row['evidence'][:160]}")
-        good += not failed
-    quality = round(100 * good / len(paths), 1)
-    append(OPS / "quality.jsonl", {"date": now(), "loop": loop, "rubric": r["name"], "quality": quality, "bar": r.get("bar"),
-                                   "artifacts": len(paths), "failed": sorted(fails), "advisory": sorted(advisory), "counted": sorted(counts),
-                                   "cost": round(cost, 4)})
-    print(f"quality: {quality} higher" + (f" {r['bar']}" if r.get("bar") is not None else ""))
+def score(parts, loop):
+    """Grades each part's artifacts against its rubric and logs one Quality for the run: the share of all its artifacts that
+    fail no counted criterion. With more than one part, criteria are named <rubric>/<id> and the bar is the lowest."""
+    parts = [(r, ps) for r, ps in parts if ps]
+    if not parts: return print(f"score: {loop} produced nothing to score this run")
+    many, cost, good, n, fails, advisory, counted = len(parts) > 1, 0.0, 0, 0, set(), set(), set()
+    for r, paths in parts:
+        cache, counts = cached(), trusted(r)
+        tag = (lambda i: f"{r['name']}/{i}") if many else (lambda i: i)
+        counted |= {tag(i) for i in counts}
+        for p in paths:
+            failed = False
+            for c in r["criteria"]:
+                row = verdict(r, c, p, loop, cache)
+                cost += row["cost"]
+                if row["verdict"] == "fail":
+                    hit = c["id"] in counts
+                    failed |= hit
+                    (fails if hit else advisory).add(tag(c["id"]))
+                    print(f"{'fail' if hit else 'advisory'}  {tag(c['id'])}  {p}: {row['evidence'][:160]}")
+                elif row["verdict"] == "unknown":
+                    print(f"unknown  {tag(c['id'])}  {p}: {row['evidence'][:160]}")
+            good, n = good + (not failed), n + 1
+    bars = [r["bar"] for r, _ in parts if r.get("bar") is not None]
+    bar = min(bars) if bars else None
+    quality = round(100 * good / n, 1)
+    append(OPS / "quality.jsonl", {"date": now(), "loop": loop, "rubric": "+".join(r["name"] for r, _ in parts), "quality": quality,
+                                   "bar": bar, "artifacts": n, "failed": sorted(fails), "advisory": sorted(advisory),
+                                   "counted": sorted(counted), "cost": round(cost, 4)})
+    print(f"quality: {quality} higher" + (f" {bar}" if bar is not None else ""))
 
 
 def collect(loop):
+    """[(rubric, paths)] for each part of the loop's binding: one object, or a list when a run makes more than one kind of
+    thing (PRs and a report), each part with its own rubric."""
     p = EVALS / "loops" / f"{loop}.json"
     try: b = json.loads(p.read_text())
     except (OSError, ValueError) as e: die(f"binding {p}: {e}")
-    cwd = os.path.expanduser(b.get("cwd", "."))
-    out = subprocess.run(b["collect"], shell=True, cwd=cwd, capture_output=True, text=True, timeout=300)
-    if out.returncode: die(f"{loop}: collect failed: {out.stderr.strip()[-200:]}")
-    paths = [Path(cwd, l.strip()) for l in out.stdout.splitlines() if l.strip()]
-    return rubric(b["rubric"]), [p for p in paths if p.is_file()]
+    parts = []
+    for part in b if isinstance(b, list) else [b]:
+        cwd = os.path.expanduser(part.get("cwd", "."))
+        out = subprocess.run(part["collect"], shell=True, cwd=cwd, capture_output=True, text=True, timeout=300)
+        if out.returncode: die(f"{loop}: collect failed: {out.stderr.strip()[-200:]}")
+        paths = [Path(cwd, os.path.expanduser(l.strip())) for l in out.stdout.splitlines() if l.strip()]
+        parts.append((rubric(part["rubric"]), [p for p in paths if p.is_file()]))
+    return parts
 
 
 def calibrate(r):
@@ -180,6 +195,6 @@ def calibrate(r):
 a = sys.argv[1:]
 if not a or a[0] in ("-h", "--help"): print(__doc__); sys.exit(0 if a else 2)
 if a[0] == "--calibrate" and len(a) == 2: calibrate(rubric(a[1]))
-elif a[0] == "--rubric" and len(a) >= 3: score(rubric(a[1]), [Path(p) for p in a[2:]], os.environ.get("OPS_LOOP", "adhoc"))
-elif len(a) == 1 and not a[0].startswith("-"): score(*collect(a[0]), a[0])
+elif a[0] == "--rubric" and len(a) >= 3: score([(rubric(a[1]), [Path(p) for p in a[2:]])], os.environ.get("OPS_LOOP", "adhoc"))
+elif len(a) == 1 and not a[0].startswith("-"): score(collect(a[0]), a[0])
 else: die("usage: score <loop> | score --rubric <name> <file>... | score --calibrate <name>")
