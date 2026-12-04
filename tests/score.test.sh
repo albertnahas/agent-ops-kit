@@ -83,5 +83,9 @@ expect "score-text says why it fails" "grep -q 'has .hello.; [0-9]* words, not 5
 echo '{"max_cost": 0}' > $E/limits.json; echo "BAD fourth" > $A/bad4
 expect "evals/limits.json sets the fleet's judge budget, and 0 turns judges off" "bin/score --rubric note $A/bad4 | grep -q 'not judged: past'"
 expect "the environment overrides limits.json" "SCORE_MAX_COST=1 bin/score --rubric note $A/bad4 | grep -q '^advisory  clear'"
+echo '{"max_cost": "abc"}' > $E/limits.json
+expect "a limit that isn't a number exits 2, so the heartbeat alerts" "bin/score --rubric note $A/good1 2>&1 | grep -q 'max_cost must be a number'; bin/score --rubric note $A/good1 2>/dev/null; [ \$? = 2 ]"
+echo '[1]' > $E/limits.json
+expect "a limits file that isn't an object exits 2" "bin/score --rubric note $A/good1 2>/dev/null; [ \$? = 2 ]"
 rm $E/limits.json
 exit $fail
