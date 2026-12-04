@@ -130,7 +130,7 @@ def score(parts, loop):
     fail no counted criterion. With more than one part, criteria are named <rubric>/<id> and the bar is the lowest."""
     many, parts = len(parts) > 1, [(r, ps) for r, ps in parts if ps]  # named by rubric whenever the binding has parts, so ids stay put
     if not parts: return print(f"score: {loop} produced nothing to score this run")
-    cost, good, n, fails, advisory, counted = len(parts) > 1, 0.0, 0, 0, set(), set(), set()
+    cost, good, n, fails, advisory, counted = 0.0, 0, 0, set(), set(), set()
     for r, paths in parts:
         cache, counts = cached(), trusted(r)
         tag = (lambda i: f"{r['name']}/{i}") if many else (lambda i: i)
