@@ -32,7 +32,7 @@ rm "$w/fail"; run
 expect "claude-run deletes the notes once a run succeeds" "[ -z \"\$(ls $box)\" ]"
 expect "claude-run logs how many notes came and how long the oldest waited" "last | jq -e '.inbox == 1 and .waited_s > 86400' >/dev/null"
 expect "a handled note sends its sender a receipt that doesn't start it" "[ \"\$(cat $w/receipts)\" = '0|1|reader|sup|re: check the floor' ]"
-printf 'need it\nfrom: boss\nawait: yes\n\nx\n' > "$box/a"; printf 'thanks\nfrom: sup\nreceipt: yes\n\nok\n' > "$box/b"; printf 'hi\nfrom: session\n\nx\n' > "$box/c"; printf 'receipt: yes\nfrom: boss\n\nx\n' > "$box/d"
+printf 'need it\nfrom: boss\nawait: yes\n\nx\n' > "$box/a"; printf 'thanks\nfrom: sup\nreceipt: yes\n\nok\n' > "$box/b"; printf 'hi\nfrom: session\n\nx\n' > "$box/c"; printf 'hey\nfrom: you\nabout: sup\n\nx\n' > "$box/e"; printf 'receipt: yes\nfrom: boss\n\nx\n' > "$box/d"
 : > "$w/receipts"; run
 expect "a note that awaits its answer gets a receipt that starts the sender; receipts and people get none; a subject is never a header" "[ \"\$(cat $w/receipts)\" = \"\$(printf '1|1|reader|boss|re: need it\\n0|1|reader|boss|re: receipt: yes')\" ]"
 : > "$w/receipts"
@@ -82,6 +82,9 @@ printf '\tstate = running\n' > "$w/state"; wk bin/wake busy "x" >/dev/null
 expect "wake doesn't start a loop that's running" "! grep -q '/busy\$' $w/kicked"
 printf '\tstate = not running\n' > "$w/state"; wk env WAKE_START=0 bin/wake unsafe "x" >/dev/null
 expect "WAKE_START=0 only leaves the note" "! grep -q '/unsafe\$' $w/kicked && ls $AGENT_OPS_DIR/inboxes/unsafe | grep -q ."
+wk env WAKE_START=0 WAKE_FROM=you WAKE_ABOUT=reader bin/wake unsafe "more replies, fewer posts" >/dev/null
+expect "WAKE_ABOUT names the loop a note is about, in its header and its log line" "grep -qx 'about: reader' \$(grep -l 'fewer posts' $AGENT_OPS_DIR/inboxes/unsafe/*) && tail -1 $AGENT_OPS_DIR/wakes.jsonl | jq -e '.about == \"reader\" and .from == \"you\" and .to == \"unsafe\"' >/dev/null"
+expect "WAKE_ABOUT that isn't a loop name is refused" "! wk env WAKE_ABOUT='a b' bin/wake unsafe x 2>/dev/null"
 cp "$AGENT_OPS_DIR/reruns.json" "$w/reruns.good"
 for bad in 'not json' '[]' '{"idle": "safe"}'; do
   printf '%s' "$bad" > "$AGENT_OPS_DIR/reruns.json"; wk bin/wake idle "bad file" >/dev/null 2>&1 || echo "$bad" >> "$w/badrc"
