@@ -60,4 +60,6 @@ expect "a run that produced nothing logs no Quality" "n=\$(wc -l < $AGENT_OPS_DI
 cp $E/rubrics/note.json $E/rubrics/memo.json
 printf '[{"rubric": "note", "collect": "ls good1", "cwd": "%s"}, {"rubric": "memo", "collect": "ls dash", "cwd": "%s"}]\n' "$A" "$A" > $E/loops/both.json
 expect "a binding with two parts pools their artifacts into one Quality, criteria named by rubric" "bin/score both | grep -q '^fail  memo/no-dash' && tail -1 $AGENT_OPS_DIR/quality.jsonl | jq -e '.rubric == \"note+memo\" and .quality == 50 and .artifacts == 2 and .failed == [\"memo/no-dash\"]' >/dev/null"
+printf '[{"rubric": "note", "collect": "true", "cwd": "%s"}, {"rubric": "memo", "collect": "ls dash", "cwd": "%s"}]\n' "$A" "$A" > $E/loops/half.json
+expect "a part that made nothing this run keeps the others named by rubric" "bin/score half | grep -q '^fail  memo/no-dash'"
 exit $fail
