@@ -85,6 +85,8 @@ expect "evals/limits.json sets the fleet's judge budget, and 0 turns judges off"
 expect "the environment overrides limits.json" "SCORE_MAX_COST=1 bin/score --rubric note $A/bad4 | grep -q '^advisory  clear'"
 echo '{"max_cost": "abc"}' > $E/limits.json
 expect "a limit that isn't a number exits 2, so the heartbeat alerts" "bin/score --rubric note $A/good1 2>&1 | grep -q 'max_cost must be a number'; bin/score --rubric note $A/good1 2>/dev/null; [ \$? = 2 ]"
+echo '{"max_cost": "nan"}' > $E/limits.json
+expect "a limit of nan exits 2 rather than lifting the cap" "bin/score --rubric note $A/good1 2>/dev/null; [ \$? = 2 ]"
 echo '[1]' > $E/limits.json
 expect "a limits file that isn't an object exits 2" "bin/score --rubric note $A/good1 2>/dev/null; [ \$? = 2 ]"
 rm $E/limits.json

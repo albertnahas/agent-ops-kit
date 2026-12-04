@@ -27,7 +27,7 @@ Quality is the share of artifacts that fail no counted criterion, 0 to 100, prin
 Each verdict is cached in scores.jsonl by the artifact's and the criterion's hash, so a rerun costs nothing; each scoring
 appends one line to quality.jsonl and calibration appends to calibration.jsonl. score never fails a run: it exits 0
 after scoring, 2 on a broken rubric or binding."""
-import hashlib, json, os, subprocess, sys, datetime as dt
+import math, hashlib, json, os, subprocess, sys, datetime as dt
 from pathlib import Path
 
 OPS = Path(os.environ.get("AGENT_OPS_DIR", Path.home() / ".agent-ops"))
@@ -58,8 +58,9 @@ def limit(key, env, default):
     try: given = json.loads(p.read_text()) if p.exists() else {}
     except (OSError, ValueError) as e: die(f"{p}: {e}")
     if not isinstance(given, dict): die(f"{p}: expected an object like {{\"max_cost\": 0.5}}")
-    try: return float(os.environ.get(env, given.get(key, default)))
-    except (TypeError, ValueError): die(f"{p} or {env}: {key} must be a number")
+    try: v = float(os.environ.get(env, given.get(key, default)))
+    except (TypeError, ValueError): v = math.nan
+    return v if math.isfinite(v) and v >= 0 else die(f"{p} or {env}: {key} must be a number, 0 or more")
 
 
 MAX_COST = limit("max_cost", "SCORE_MAX_COST", 0.5)  # dollars of judge calls a run may spend; 0 turns judges off
