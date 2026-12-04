@@ -1,6 +1,6 @@
 #!/bin/bash
 # Drop-in for `claude -p` in every scheduled loop: same args, prints the result text, and
-# appends one line per run (exit, turns, cost, tokens) to $AGENT_OPS_DIR/runs.jsonl,
+# appends one line per run (exit, turns, cost, tokens, and `models`: each model's share of the cost) to $AGENT_OPS_DIR/runs.jsonl,
 # the ledger that bin/heartbeat.py reads. A crash (usage limit, API error) still reports subtype
 # "success": exit and is_error are the truth. denials counts tool calls the permission check refused,
 # which the agent usually works around without saying so; session ties the line to its transcript.
@@ -112,6 +112,7 @@ fi
 [ -s "$OPS/runs.jsonl" ] && [ -n "$(tail -c1 "$OPS/runs.jsonl")" ] && echo >> "$OPS/runs.jsonl"  # never glue onto a cut line
 [ -n "$out" ] && jq -c --arg loop "$LOOP" --arg d "$(date +%FT%T)" --argjson secs $(( $(date +%s) - start )) --argjson exit $code --argjson end "$end" --argjson inbox ${#notes[@]} --argjson waited $waited --argjson ro $ro \
   "$WHY"'{loop:$loop,date:$d,secs:$secs,exit:$exit,subtype,is_error,denials:(.permission_denials|length),session:.session_id,turns:.num_turns,cost:.total_cost_usd,tokens_in:(.usage.input_tokens+.usage.cache_read_input_tokens+.usage.cache_creation_input_tokens),tokens_out:.usage.output_tokens}
+   + ([.modelUsage // {} | objects | to_entries[] | {key, value: (.value.costUSD | numbers)}] | if length > 0 then {models: from_entries} else {} end)
    + (if $inbox > 0 then {inbox:$inbox,waited_s:$waited} else {} end) + (if $ro > 0 then {readonly:$ro} else {} end)
    + ([.result // "" | strings | splits("\n") | select(test("^[\\s*]*1%:"))] | last // "" | sub("^[\\s*]*1%:[\\s*]*"; "") | sub("[\\s*]+$"; "") | if . == "" then {} else {friction: .[:300]} end)
    + ([.result // "" | strings | splits("\n") | capture("^[\\s*]*arm:\\s*(?<arm>[AB])\\b")] | last // {})
