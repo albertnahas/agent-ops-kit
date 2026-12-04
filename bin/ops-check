@@ -29,4 +29,7 @@ jq -cn --arg loop "$LOOP" --arg d "$(date +%FT%T)" --arg s "$status" --arg detai
   --arg value "$value" --arg better "$better" --arg bar "$bar" --arg total "$total" \
   '{loop:$loop,date:$d,check:$s,detail:$detail} + if $value == "" then {} else {value:($value|tonumber),better:$better}
    + if $bar == "" then {} else {bar:($bar|tonumber)} end end + if $total == "" then {} else {total:($total|tonumber)} end' | tee -a "$OPS/runs.jsonl"
+# Quality: when the loop has an eval binding ($OPS/evals/loops/<loop>.json), bin/score grades what this run produced against its
+# rubric and logs it to quality.jsonl. It runs once a run, after the outcome is logged, and never changes the outcome.
+[ -f "$OPS/evals/loops/$LOOP.json" ] && "$(dirname "$0")/score" "$LOOP" 2>&1 | tail -20
 exit $code
