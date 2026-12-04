@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""score-text: the code criteria most rubrics need, as one command a rubric's `code` field calls. The artifact's path comes last.
+Exit 0 passes, 1 fails and prints why. Options apply in this order:
+  --after RE      grade only the text after the first line matching RE
+  --skip RE       leave out lines matching RE (repeatable)
+  --head RE       the file's next first line must match RE (repeatable, in order; reads the whole file, not --after)
+  --forbid RE     fails if RE matches (repeatable); case-insensitive
+  --require RE    fails unless RE matches (repeatable); case-insensitive
+  --words MIN MAX fails outside that word count
+  --max-line N    fails on a line longer than N characters
+e.g. "code": "score-text --after '^Reply via:' --skip '^\\[Albert:' --forbid 'doctolib' --words 150 300"
+"""
+import re, sys
+
+a, path = sys.argv[1:-1], sys.argv[-1] if len(sys.argv) > 1 else sys.exit(__doc__)
+opts = {"after": None, "skip": [], "head": [], "forbid": [], "require": [], "words": None, "max-line": None}
+i = 0
+while i < len(a):
+    k = a[i].lstrip("-")
+    if k not in opts: sys.exit(f"score-text: unknown option {a[i]}")
+    n = 2 if k == "words" else 1
+    v = a[i + 1:i + 1 + n]
+    if isinstance(opts[k], list): opts[k].append(v[0])
+    else: opts[k] = v if n == 2 else v[0]
+    i += 1 + n
+
+lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+why = [f"line {n + 1} doesn't match {rx}: {(lines[n] if n < len(lines) else '(missing)')[:80]}"
+       for n, rx in enumerate(opts["head"]) if n >= len(lines) or not re.search(rx, lines[n])]
+if opts["after"]:
+    at = next((n for n, l in enumerate(lines) if re.search(opts["after"], l)), None)
+    lines = lines[at + 1:] if at is not None else []
+lines = [l for l in lines if not any(re.search(rx, l) for rx in opts["skip"])]
+text = "\n".join(lines)
+for rx in opts["forbid"]:
+    m = re.search(rx, text, re.I | re.M)
+    if m: why.append(f"has {m.group(0)!r}")
+why += [f"lacks {rx}" for rx in opts["require"] if not re.search(rx, text, re.I | re.M)]
+if opts["words"]:
+    n, (lo, hi) = len(text.split()), map(int, opts["words"])
+    if not lo <= n <= hi: why.append(f"{n} words, not {lo} to {hi}")
+if opts["max-line"]:
+    why += [f"a {len(l)}-character line" for l in lines if len(l) > int(opts["max-line"])][:1]
+print("; ".join(why))
+sys.exit(1 if why else 0)
