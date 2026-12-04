@@ -15,7 +15,7 @@ One real loop, start to finish, on a Mac. The example is `readme-links`: each mo
 
    ```bash
    git clone https://github.com/albertnahas/agent-ops-kit && cd agent-ops-kit && KIT=$PWD
-   tests/hooks.test.sh && tests/ops.test.sh && tests/new-loop.test.sh
+   tests/hooks.test.sh && tests/ops.test.sh && tests/new-loop.test.sh && tests/inbox.test.sh
    ```
 
 3. **Scaffold the loop** from your repo. Set `AGENT_OPS_NOTIFY` first, any command that takes a subject and a body (`export AGENT_OPS_NOTIFY='/path/to/notify'`): new-loop writes it into the schedules, and without it alerts only reach a log. Start the caps low: this loop costs well under $1 a run, and you raise them from the hand run's cost (they default to $5 and 60 turns). The hard limits default to the ones in `skills/new-loop/questions.json`:
@@ -119,7 +119,7 @@ git clone https://github.com/albertnahas/agent-ops-kit && cd agent-ops-kit
 ```
 
 ```bash
-tests/hooks.test.sh && tests/ops.test.sh && tests/new-loop.test.sh
+tests/hooks.test.sh && tests/ops.test.sh && tests/new-loop.test.sh && tests/inbox.test.sh
 ```
 
 Every line should say `ok`, or `skip` for the factory check when you don't have the factory. Then run `bin/new-loop --help` and follow what it prints, or copy the pieces yourself:
