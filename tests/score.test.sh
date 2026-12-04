@@ -15,7 +15,9 @@ export SCORE_CLAUDE=$AGENT_OPS_DIR/judge CALLS=$AGENT_OPS_DIR/calls
 cat > $SCORE_CLAUDE <<'EOF'
 #!/bin/sh
 in=$(cat); echo x >> "$CALLS"
-case $in in *NOQUOTE*) v='{"verdict":"fail","evidence":"words not in it"}';; *BAD*) v='{"verdict":"fail","evidence":"BAD"}';; *) v='{"verdict":"pass","evidence":""}';; esac
+line=$(printf '%s\n' "$in" | sed -n '/^<artifact>$/{n;p;q;}')
+case $in in *GARBLE*) echo 'not json'; exit 0;; *NOQUOTE*) v='{"verdict":"fail","evidence":"words not in it"}';; *SHORT*) v='{"verdict":"fail","evidence":"SH"}';;
+  *BAD*) v=$(jq -cn --arg q "$line" '{verdict:"fail",evidence:$q}');; *) v='{"verdict":"pass","evidence":""}';; esac
 jq -cn --arg r "$v" '{result:$r,total_cost_usd:0.01}'
 EOF
 chmod +x $SCORE_CLAUDE
@@ -62,4 +64,20 @@ printf '[{"rubric": "note", "collect": "ls good1", "cwd": "%s"}, {"rubric": "mem
 expect "a binding with two parts pools their artifacts into one Quality, criteria named by rubric" "bin/score both | grep -q '^fail  memo/no-dash' && tail -1 $AGENT_OPS_DIR/quality.jsonl | jq -e '.rubric == \"note+memo\" and .quality == 50 and .artifacts == 2 and .failed == [\"memo/no-dash\"]' >/dev/null"
 printf '[{"rubric": "note", "collect": "true", "cwd": "%s"}, {"rubric": "memo", "collect": "ls dash", "cwd": "%s"}]\n' "$A" "$A" > $E/loops/half.json
 expect "a part that made nothing this run keeps the others named by rubric" "bin/score half | grep -q '^fail  memo/no-dash'"
+echo "SHORT but long enough to need a quote" > $A/short; echo "GARBLE" > $A/garble
+expect "a fail quoting fewer than 12 characters is unknown" "bin/score --rubric note $A/short | grep -q '^unknown  clear.*unquoted'"
+expect "a judge that answers no JSON is unknown, and a judge's unknown doesn't fail the artifact" "out=\$(bin/score --rubric note $A/garble); grep -q '^unknown  clear' <<<\"\$out\" && grep -qx 'quality: 100.0 higher 80' <<<\"\$out\" && tail -1 $AGENT_OPS_DIR/quality.jsonl | jq -e '.unknown == [\"clear\"]' >/dev/null"
+echo '{"bar": 80, "criteria": [{"id": "broken", "rule": "r", "code": "exit 3"}]}' > $E/rubrics/broken2.json
+expect "a code criterion that can't run fails the artifact" "bin/score --rubric broken2 $A/good1 | grep -qx 'quality: 0.0 higher 80'"
+echo 'fine' > "$A/it's a file"
+expect "an artifact path with spaces and quotes is graded" "bin/score --rubric note \"$A/it's a file\" | grep -qx 'quality: 100.0 higher 80'"
+echo "BAD third" > $A/bad3
+expect "past its cost limit a run judges nothing more and caches no unknown" "SCORE_MAX_COST=0 bin/score --rubric note $A/bad3 | grep -q 'not judged: past' && ! grep -q '\"artifact\": \"$A/bad3\".*not judged' $AGENT_OPS_DIR/scores.jsonl"
+expect "switching the judge's model drops its calibration" "SCORE_JUDGE_MODEL=sonnet bin/score --rubric note $A/bad1 | grep -q '^advisory  clear'"
+printf '{"rubric": "note", "collect": "exit 5", "cwd": "%s"}\n' "$A" > $E/loops/failing.json
+expect "a collect that fails exits 2" "bin/score failing 2>/dev/null; [ \$? = 2 ]"
+T=bin/score-text; printf '# Title\nDeadline: x\nReply via: https://a\nhello world — here\n[Albert: fill]\n' > $A/t.md
+expect "score-text: head lines, forbid after a marker, skip, require, words and line length" "$T --head '^# ' --head '^Deadline' $A/t.md && ! $T --head '^Nope' $A/t.md >/dev/null && ! $T --after '^Reply via' --forbid '—' $A/t.md >/dev/null && $T --after '^Reply via' --skip '^\\[Albert' --forbid 'fill' $A/t.md && ! $T --require 'absent' $A/t.md >/dev/null && $T --words 1 30 $A/t.md && ! $T --words 50 60 $A/t.md >/dev/null && ! $T --max-line 5 $A/t.md >/dev/null"
+out=$($T --forbid 'hello' --words 50 60 $A/t.md)
+expect "score-text says why it fails" "grep -q 'has .hello.; [0-9]* words, not 50 to 60' <<<\"\$out\""
 exit $fail
