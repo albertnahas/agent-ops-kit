@@ -25,6 +25,7 @@
 # created, and no folder above one can be renamed to move it out of reach), the run is told so, and the line logs
 # `readonly` (how many paths). Without sandbox-exec the run is refused rather than left unguarded.
 OPS="${AGENT_OPS_DIR:-$HOME/.agent-ops}"; mkdir -p "$OPS"
+tok=$("$(dirname "$0")/claude-token") && [ -n "$tok" ] && export CLAUDE_CODE_OAUTH_TOKEN="$tok"; unset tok  # the Keychain login, so a run outlives the CLI sign-in
 LOOP="${OPS_LOOP:-$XPC_SERVICE_NAME}"; [[ "$LOOP" =~ ^(0?|application\..*)$ ]] && LOOP=adhoc
 args=(); skip=0
 for a in "$@"; do

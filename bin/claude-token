@@ -1,0 +1,8 @@
+#!/bin/sh
+# Prints the Claude login a scheduled run uses: $CLAUDE_CODE_OAUTH_TOKEN if set, else the long-lived token
+# (`claude setup-token`) kept in the macOS Keychain under the service name below. Prints nothing when there is neither,
+# and claude then falls back to its own sign-in. Store it once, typing the token at the hidden prompt:
+#   security add-generic-password -U -a "$USER" -s claude-code-oauth-token -w
+[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && exec printf '%s' "$CLAUDE_CODE_OAUTH_TOKEN"
+command -v security >/dev/null && security find-generic-password -s claude-code-oauth-token -w 2>/dev/null | tr -d '\n'
+exit 0
