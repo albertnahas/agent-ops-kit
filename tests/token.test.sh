@@ -21,7 +21,7 @@ echo fine > "$w/art"
 run() { env -u CLAUDE_CODE_OAUTH_TOKEN PATH="$w/bin:$PATH" OPS_LOOP=t "$@" </dev/null >/dev/null 2>&1; cat "$w/seen" 2>/dev/null; rm -f "$w/seen"; }
 expect "claude-run hands claude the Keychain token" "[ \"\$(run bin/claude-run -p hi)\" = from-keychain ]"
 run bin/claude-run -p hi >/dev/null
-expect "claude-run asks claude to scrub the token from its tools" "[ \"\$(cat $w/scrub)\" = 1 ]"
+expect "claude-run leaves env scrub off, so --dangerously-skip-permissions still holds" "[ -z \"\$(cat $w/scrub)\" ]"
 expect "score's judge gets the same token" "[ \"\$(run bin/score --rubric n $w/art)\" = from-keychain ]"
 expect "an exported token wins over the Keychain" "[ \"\$(run env CLAUDE_CODE_OAUTH_TOKEN=mine bin/claude-run -p hi)\" = mine ]"
 cp "$w/bin/security" "$w/security.ok"; printf '#!/bin/sh\nexec sleep 30\n' > "$w/bin/security"; chmod +x "$w/bin/security"
