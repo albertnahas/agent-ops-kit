@@ -35,6 +35,8 @@ EVALS = OPS / "evals"
 MODEL = os.environ.get("SCORE_JUDGE_MODEL", "haiku")
 CLAUDE = os.environ.get("SCORE_CLAUDE", "claude")
 HERE = Path(__file__).resolve().parent  # score-text and its kin, for code criteria
+TOKEN = subprocess.run([str(HERE / "claude-token")], capture_output=True, text=True).stdout  # the Keychain login, as claude-run uses
+JUDGE_ENV = {**os.environ, **({"CLAUDE_CODE_OAUTH_TOKEN": TOKEN} if TOKEN else {})}
 CAP = 60_000  # characters of an artifact a judge reads
 QUOTE = 12  # characters a judge's fail must quote, so a stray word can't stand in for evidence
 START = __import__("time").monotonic()
@@ -104,7 +106,7 @@ def judge(c, text):
     cmd = [CLAUDE, "-p", "--model", MODEL, "--output-format", "json", "--tools", "", "--no-session-persistence",
            "--strict-mcp-config", "--disable-slash-commands", "--setting-sources", "", "--system-prompt", JUDGE]  # sees nothing of yours
     try:
-        out = json.loads(subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=90).stdout)
+        out = json.loads(subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=90, env=JUDGE_ENV).stdout)
         if out.get("is_error"): die(f"the judge can't run: {str(out.get('result'))[:200]}")  # signed out or no credit: an alert, not a quiet unknown
         cost = float(out.get("total_cost_usd") or 0)
         body = out.get("result", "")
