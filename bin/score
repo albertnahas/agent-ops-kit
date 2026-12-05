@@ -27,7 +27,7 @@ Quality is the share of artifacts that fail no counted criterion, 0 to 100, prin
 Each verdict is cached in scores.jsonl by the artifact's and the criterion's hash, so a rerun costs nothing; each scoring
 appends one line to quality.jsonl and calibration appends to calibration.jsonl. score never fails a run: it exits 0
 after scoring, 2 on a broken rubric or binding."""
-import math, hashlib, json, os, subprocess, sys, datetime as dt
+import math, re, hashlib, json, os, subprocess, sys, datetime as dt
 from pathlib import Path
 
 OPS = Path(os.environ.get("AGENT_OPS_DIR", Path.home() / ".agent-ops"))
@@ -92,6 +92,13 @@ def csha(c):  # a judge's verdicts belong to its question and its model; editing
     return sha(json.dumps({**c, "model": MODEL if "judge" in c else None}, sort_keys=True).encode())
 
 
+def quoted(quote, text):
+    """A judge's fail quotes the artifact: every piece between its elisions (... or …), less a closing stop, is in the text,
+    and the longest is at least QUOTE characters (or the whole text, when it's shorter)."""
+    parts = [p for p in (p.strip().rstrip(".,;:").strip() for p in re.split(r"\.\.\.|…", quote)) if p]
+    return bool(parts) and max(map(len, parts)) >= min(QUOTE, len(text.strip())) and all(p in text for p in parts)
+
+
 def judge(c, text):
     prompt = f"Criterion: {c['rule']}\nQuestion: {c['judge']}\n\n<artifact>\n{text[:CAP]}\n</artifact>"
     cmd = [CLAUDE, "-p", "--model", MODEL, "--output-format", "json", "--tools", "", "--no-session-persistence",
@@ -105,7 +112,7 @@ def judge(c, text):
         return "unknown", "the judge gave no verdict", 0.0
     verdict, quote = v.get("verdict"), str(v.get("evidence") or "").strip()
     if verdict not in ("pass", "fail", "unknown"): verdict = "unknown"
-    if verdict == "fail" and (len(quote) < min(QUOTE, len(text.strip())) or quote not in text): verdict, quote = "unknown", f"unquoted fail: {quote[:120]}"
+    if verdict == "fail" and not quoted(quote, text): verdict, quote = "unknown", f"unquoted fail: {quote[:120]}"
     return verdict, quote[:300], cost
 
 
