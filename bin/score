@@ -93,9 +93,9 @@ def csha(c):  # a judge's verdicts belong to its question and its model; editing
 
 
 def quoted(quote, text):
-    """A judge's fail quotes the artifact: every piece between its elisions (... or …), less a closing stop, is in the text,
+    """A judge's fail quotes the artifact: every piece between its elisions (... or …), less its quote marks and a closing stop, is in the text,
     and the longest is at least QUOTE characters (or the whole text, when it's shorter)."""
-    parts = [p for p in (p.strip().rstrip(".,;:").strip() for p in re.split(r"\.\.\.|…", quote)) if p]
+    parts = [p for p in (p.strip().strip('"“”').rstrip(".,;:").strip() for p in re.split(r"\.\.\.|…", quote)) if p]
     return bool(parts) and max(map(len, parts)) >= min(QUOTE, len(text.strip())) and all(p in text for p in parts)
 
 

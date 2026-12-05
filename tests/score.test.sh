@@ -17,7 +17,7 @@ cat > $SCORE_CLAUDE <<'EOF'
 in=$(cat); echo x >> "$CALLS"
 line=$(printf '%s\n' "$in" | sed -n '/^<artifact>$/{n;p;q;}')
 case $in in *GARBLE*) echo 'not json'; exit 0;; *NOQUOTE*) v='{"verdict":"fail","evidence":"words not in it"}';; *SHORT*) v='{"verdict":"fail","evidence":"SH"}';;
-  *ELIDE*) v='{"verdict":"fail","evidence":"ELIDE the start of it ... the end of it."}';; *MIXED*) v='{"verdict":"fail","evidence":"MIXED the start of it ... words not in it"}';;
+  *ELIDE*) v='{"verdict":"fail","evidence":"\"ELIDE the start of it\" ... \"the end of it.\""}';; *MIXED*) v='{"verdict":"fail","evidence":"MIXED the start of it ... words not in it"}';;
   *BAD*) v=$(jq -cn --arg q "$line" '{verdict:"fail",evidence:$q}');; *) v='{"verdict":"pass","evidence":""}';; esac
 jq -cn --arg r "$v" '{result:$r,total_cost_usd:0.01}'
 EOF
@@ -69,7 +69,7 @@ echo "SHORT but long enough to need a quote" > $A/short; echo "GARBLE" > $A/garb
 expect "a fail quoting fewer than 12 characters is unknown" "bin/score --rubric note $A/short | grep -q '^unknown  clear.*unquoted'"
 expect "a judge that answers no JSON is unknown, and a judge's unknown doesn't fail the artifact" "out=\$(bin/score --rubric note $A/garble); grep -q '^unknown  clear' <<<\"\$out\" && grep -qx 'quality: 100.0 higher 80' <<<\"\$out\" && tail -1 $AGENT_OPS_DIR/quality.jsonl | jq -e '.unknown == [\"clear\"]' >/dev/null"
 echo "ELIDE the start of it, a middle, the end of it here" > $A/elide; echo "MIXED the start of it" > $A/mixed
-expect "a fail that elides with ... and ends on a stop is a real fail when every piece is in the artifact" "bin/score --rubric note $A/elide | grep -q '^advisory  clear'"
+expect "a fail that elides with ..., quotes each piece and ends on a stop is a real fail when every piece is in the artifact" "bin/score --rubric note $A/elide | grep -q '^advisory  clear'"
 expect "an elided quote with a piece not in the artifact is unknown" "bin/score --rubric note $A/mixed | grep -q '^unknown  clear.*unquoted'"
 echo '{"bar": 80, "criteria": [{"id": "broken", "rule": "r", "code": "exit 3"}]}' > $E/rubrics/broken2.json
 expect "a code criterion that can't run fails the artifact" "bin/score --rubric broken2 $A/good1 | grep -qx 'quality: 0.0 higher 80'"
