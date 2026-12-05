@@ -16,7 +16,7 @@ cat > $SCORE_CLAUDE <<'EOF'
 #!/bin/sh
 in=$(cat); echo x >> "$CALLS"
 line=$(printf '%s\n' "$in" | sed -n '/^<artifact>$/{n;p;q;}')
-case $in in *GARBLE*) echo 'not json'; exit 0;; *NOQUOTE*) v='{"verdict":"fail","evidence":"words not in it"}';; *SHORT*) v='{"verdict":"fail","evidence":"SH"}';;
+case $in in *SIGNEDOUT*) jq -cn '{result:"Failed to authenticate",is_error:true,total_cost_usd:0}'; exit 0;; *GARBLE*) echo 'not json'; exit 0;; *NOQUOTE*) v='{"verdict":"fail","evidence":"words not in it"}';; *SHORT*) v='{"verdict":"fail","evidence":"SH"}';;
   *ELIDE*) v='{"verdict":"fail","evidence":"\"ELIDE the start of it\" ... \"the end of it.\""}';; *MIXED*) v='{"verdict":"fail","evidence":"MIXED the start of it ... words not in it"}';;
   *BAD*) v=$(jq -cn --arg q "$line" '{verdict:"fail",evidence:$q}');; *) v='{"verdict":"pass","evidence":""}';; esac
 jq -cn --arg r "$v" '{result:$r,total_cost_usd:0.01}'
@@ -68,6 +68,8 @@ expect "a part that made nothing this run keeps the others named by rubric" "bin
 echo "SHORT but long enough to need a quote" > $A/short; echo "GARBLE" > $A/garble
 expect "a fail quoting fewer than 12 characters is unknown" "bin/score --rubric note $A/short | grep -q '^unknown  clear.*unquoted'"
 expect "a judge that answers no JSON is unknown, and a judge's unknown doesn't fail the artifact" "out=\$(bin/score --rubric note $A/garble); grep -q '^unknown  clear' <<<\"\$out\" && grep -qx 'quality: 100.0 higher 80' <<<\"\$out\" && tail -1 $AGENT_OPS_DIR/quality.jsonl | jq -e '.unknown == [\"clear\"]' >/dev/null"
+echo "SIGNEDOUT" > $A/out
+expect "a judge that can't run (signed out) exits 2 so the heartbeat alerts" "bin/score --rubric note $A/out 2>&1 | grep -q \"judge can't run: Failed to authenticate\"; bin/score --rubric note $A/out >/dev/null 2>&1; [ \$? = 2 ]"
 echo "ELIDE the start of it, a middle, the end of it here" > $A/elide; echo "MIXED the start of it" > $A/mixed
 expect "a fail that elides with ..., quotes each piece and ends on a stop is a real fail when every piece is in the artifact" "bin/score --rubric note $A/elide | grep -q '^advisory  clear'"
 expect "an elided quote with a piece not in the artifact is unknown" "bin/score --rubric note $A/mixed | grep -q '^unknown  clear.*unquoted'"
