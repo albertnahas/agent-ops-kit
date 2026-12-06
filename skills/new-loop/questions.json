@@ -13,6 +13,8 @@
   "defaults": [
     {"id": "repo", "kind": "path", "required": false, "ask": "Which repo does the loop work on?", "help": "The local checkout. Default: the one you're in."},
     {"id": "name", "kind": "text", "required": false, "ask": "What's the loop called?", "help": "Letters, digits, . _ and - only. Default: the repo's folder name, lowercased."},
+    {"id": "handle", "kind": "text", "required": false, "ask": "What's its handle?", "help": "An acronym of 3 to 6 letters, in lowercase, that says what the loop does and is easy to say, like help for a support loop. Needed once the registry has a Stands for column."},
+    {"id": "stands-for", "kind": "text", "required": false, "ask": "What does its handle stand for?", "help": "One capitalised word per letter of the handle, in order, with small words between in lowercase, like Handles Every Letter Problem."},
     {"id": "limits", "kind": "longtext", "required": false, "mission": true, "ask": "What must it never do?", "help": "With numbers: messages a day, money, who it may contact.", "default": "Never message anyone outside this repo, never spend money, and never touch production data."},
     {"id": "x-surface", "kind": "text", "required": false, "repeat": true, "mission": true, "ask": "What else here can't a revert undo?", "help": "Beyond money, data-dropping migrations, auth, secrets, new dependencies and paid APIs, which are already X. One per answer."},
     {"id": "parent", "kind": "text", "required": false, "ask": "Which loop is its parent?", "help": "The one loop that reads its output, writes its Orders and takes its escalations. Default `you`, which the fleet check allows only for the chief of staff, so name a loop once one exists."},
@@ -24,8 +26,8 @@
   "builtins": {
     "about": "The kit's own loops, and their defaults. new-loop writes the heartbeat (no model) beside the first loop in an AGENT_OPS_DIR where nothing has run yet; `new-loop --chief` adds the chief of staff, or a loop of yours takes that role with --role chief. Every chief's runner runs the heartbeat before it starts, so the times are independent. `new-loop --retire <name>` removes either.",
     "loops": [
-      {"id": "heartbeat", "schedule": "0 7 * * *", "check": "its own ledger line", "break-glass": "the watchman: it alerts you on every loop, the chief too"},
-      {"id": "chief", "schedule": "0 8 * * *", "role": "chief", "check": "queue valid and brief sent"}
+      {"id": "heartbeat", "schedule": "0 7 * * *", "check": "its own ledger line", "break-glass": "the watchman: it alerts you on every loop, the chief too", "handle": "pulse", "stands-for": "Pings Unattended Loops for Silent Errors"},
+      {"id": "chief", "schedule": "0 8 * * *", "role": "chief", "check": "queue valid and brief sent", "handle": "cos", "stands-for": "Chief Of Staff"}
     ]
   },
   "edit": [

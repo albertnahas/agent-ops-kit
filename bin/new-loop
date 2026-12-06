@@ -82,6 +82,17 @@ def args():
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", a.name) or a.name.lower() in ("you", "nobody", "adhoc", *([] if light else BUILTINS)):
         p.error(f"--name is letters, digits, _ . and -, and not you, nobody or adhoc, nor {' or '.join(BUILTINS)}, the built-ins' names; pass one when the repo's folder name gives none")
     local_chief(a)
+    a.handle = a.handle.strip().lower()
+    taken = {v.lower() for r in rows(registry("")[1], "Registry") for v in (r["Loop"], r.get("Job", ""), r.get("Job", "").partition(":")[2], r.get("Handle", ""))} \
+        | {b["handle"] for b in BUILTINS.values()} | {"you", "nobody", "adhoc"}
+    if not light and (a.handle or a.stands_for) and not re.fullmatch(r"[a-z]{3,6}", a.handle):
+        p.error("--handle is an acronym of 3 to 6 letters")
+    if not light and a.handle and a.handle in taken:
+        p.error(f"--handle {a.handle} is already a loop's, job's, built-in's or another handle's name")
+    if not light and (a.handle or a.stands_for) and initials(a.stands_for) != a.handle:
+        p.error("--stands-for is one capitalised word per letter of --handle, in order, like Handles Every Letter Problem for help")
+    if not light and not a.handle and "Stands for" in columns():
+        p.error(f"{REGISTRY} spells out every loop's handle: pass --handle, an acronym of what the loop does, and --stands-for")
     if not light and re.match(LEVEL, a.floor, re.I) and not a.measure:
         p.error("a measured --floor needs --measure, the command that reads it from --source")
     if not light and not re.match(LEVEL, a.floor, re.I) and not a.floor.startswith("unmeasured: "):
@@ -176,11 +187,13 @@ def label(a):
     return RUNTIMES["launchd"]["job"].format(name=a.name)
 
 
-def registry_row(a, charter, check=None):
-    check = check or f"report and Floor (`checks/{a.name}.py`)"
-    cells = [a.name, a.project, RUNTIMES[a.runtime]["runtime"], RUNTIMES[a.runtime]["job"].format(name=a.name), a.schedule,
-             f"`{charter}`", check, a.parent, a.delivers_to, a.role]
-    return "| " + " | ".join(map(cell, cells)) + " |"
+def registry_row(a, charter, header, check=None):
+    """The loop's row, its cells in the order of the registry's `header`; a column it has no value for stays blank. An
+    older registry's Read by, Supervisor and Escalates to are what Parent sets at once."""
+    values = {"Loop": a.name, "Project": a.project, "Runtime": RUNTIMES[a.runtime]["runtime"], "Job": RUNTIMES[a.runtime]["job"].format(name=a.name),
+              "Schedule": a.schedule, "Charter": f"`{charter}`", "Outcome check": check or f"report and Floor (`checks/{a.name}.py`)",
+              **dict.fromkeys(("Parent", "Read by", "Supervisor", "Escalates to"), a.parent), "Delivers to": a.delivers_to, "Role": a.role, "Handle": a.handle, "Stands for": a.stands_for}
+    return "| " + " | ".join(cell(values.get(h, "")) for h in header) + " |"
 
 
 split = lambda line: [c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
@@ -208,6 +221,14 @@ def registry(name):
     return path, text, head, row
 
 
+def columns():
+    """The registry's Registry columns, by name."""
+    return split(next(l for l in registry("")[2].group(0).splitlines() if l.startswith("|")))
+
+
+initials = lambda words: "".join(re.findall(r"(?<![\w'-])[A-Z]", words)).lower()  # help from "Handles Every Letter Problem"
+
+
 def register(a, charter, check=None, why=None):
     """Adds the loop's registry row (and a Break-glass row when it has a why), or with --reschedule updates its
     Runtime, Job and Schedule."""
@@ -216,7 +237,7 @@ def register(a, charter, check=None, why=None):
         if row:
             sys.exit(f"{path} already has a row for {a.name}")
         path.parent.mkdir(parents=True, exist_ok=True)
-        text = text[:head.end()] + registry_row(a, charter, check) + "\n" + text[head.end():]
+        text = text[:head.end()] + registry_row(a, charter, columns(), check) + "\n" + text[head.end():]
         glass = re.search(r"^## Break-glass\n(?:.*\n)*?\|---.*\n(?:\|.*\n)*", text, re.M)
         if why and glass:
             text = text[:glass.end()] + f"| {a.name} | {cell(why)} |\n" + text[glass.end():]
@@ -363,7 +384,7 @@ def builtin(a, name, **cells):
     b, default = BUILTINS[name], {q["id"].replace("-", "_"): q.get("default", "") for q in SPEC["defaults"]}
     runtime = a.runtime if a.runtime in ("launchd", "cron") else local()
     return argparse.Namespace(**{**vars(a), **default, "name": name, "runtime": runtime, "schedule": b["schedule"],
-                                 "repo": a.repo, "project": "", "role": b.get("role", ""), **cells, "cron": cells.get("schedule", b["schedule"]).split()})
+                                 "repo": a.repo, "project": "", "role": b.get("role", ""), "handle": b["handle"], "stands_for": b["stands-for"], **cells, "cron": cells.get("schedule", b["schedule"]).split()})
 
 
 def set_parent(name, parent):
