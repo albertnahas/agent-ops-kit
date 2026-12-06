@@ -226,7 +226,7 @@ def columns():
     return split(next(l for l in registry("")[2].group(0).splitlines() if l.startswith("|")))
 
 
-initials = lambda words: "".join(re.findall(r"(?<![\w'-])[A-Z]", words)).lower()  # help from "Handles Every Letter Problem"
+initials = lambda words: "".join(re.findall(r"(?<![\w'-])[A-Z]", words, re.A)).lower()  # help from "Handles Every Letter Problem"
 
 
 def register(a, charter, check=None, why=None):
