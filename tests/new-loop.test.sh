@@ -102,6 +102,12 @@ expect "new-loop writes a cloud routine prompt that points at the charter" "[ \$
 expect "a loop with a Parent has it in the registry and its Orders" "grep -q '^| weekly |  | cloud | routine:weekly | .* | triage |  |  |\$' $AGENT_OPS_DIR/REGISTRY.md && grep -q '^Parent: triage, at the checkpoints it picks' docs/orders/weekly.md && grep -qx \"Next check: $(date +%F)\" docs/orders/weekly.md"
 out=$(AGENT_OPS_REGISTRY=$s/elsewhere/fleet-registry.md scaffold --name movable --runtime cloud --schedule "0 9 * * 2" --floor "unmeasured: x" 2>&1)
 expect "AGENT_OPS_REGISTRY moves the registry row out of AGENT_OPS_DIR" "[ \$? = 0 ] && grep -q '^| movable |' $s/elsewhere/fleet-registry.md && ! grep -q '^| movable |' $AGENT_OPS_DIR/REGISTRY.md && grep -q 'fleet-registry.md' <<<\"\$out\""
+mkdir -p $s/spelt && printf '## Registry\n\n| Loop | Project | Runtime | Job | Schedule | Charter | Outcome check | Parent | Role | Handle | Stands for | Delivers to |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n' > $s/spelt/REGISTRY.md
+spelt() { AGENT_OPS_REGISTRY=$s/spelt/REGISTRY.md scaffold --runtime cloud --schedule "0 9 * * 3" --floor "unmeasured: x" --delivers-to you "$@"; }
+expect "a registry with Stands for refuses a loop with no handle, or a Stands for that doesn't spell it" \
+  "! spelt --name quiet >/dev/null 2>&1 && ! spelt --name loud --handle help --stands-for 'Handles every Letter Problem' >/dev/null 2>&1 && ! grep -qE '^\| (quiet|loud) \|' $s/spelt/REGISTRY.md"
+expect "the row gets its handle and what it stands for, each cell under its own column" \
+  "spelt --name helper --handle HELP --stands-for 'Handles Every Letter Problem' >/dev/null 2>&1 && grep -q '^| helper |  | cloud | routine:helper | 0 9 \* \* 3 | .* | you |  | help | Handles Every Letter Problem | you |\$' $s/spelt/REGISTRY.md"
 expect "launchd refuses a schedule it can't express" "! scaffold --name ranged --runtime launchd --schedule '0 9 * * 1-5' --floor 'unmeasured: x' >/dev/null 2>&1"
 expect "a second loop adds no second heartbeat" "[ \$(grep -c '^| heartbeat |' $AGENT_OPS_DIR/REGISTRY.md) = 2 ]"
 expect "the registry holds all three loops" "[ \$(grep -cE '^\| (triage|growth|weekly) \|' $AGENT_OPS_DIR/REGISTRY.md) = 3 ]"
