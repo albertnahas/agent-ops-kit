@@ -106,8 +106,15 @@ mkdir -p $s/spelt && printf '## Registry\n\n| Loop | Project | Runtime | Job | S
 spelt() { AGENT_OPS_REGISTRY=$s/spelt/REGISTRY.md scaffold --runtime cloud --schedule "0 9 * * 3" --floor "unmeasured: x" --delivers-to you "$@"; }
 expect "a registry with Stands for refuses a loop with no handle, or a Stands for that doesn't spell it" \
   "! spelt --name quiet >/dev/null 2>&1 && ! spelt --name loud --handle help --stands-for 'Handles every Letter Problem' >/dev/null 2>&1 && ! grep -qE '^\| (quiet|loud) \|' $s/spelt/REGISTRY.md"
+expect "a handle that is a built-in's, under 3 or over 6 letters is refused" \
+  "! spelt --name beat --handle pulse --stands-for 'Pings Unattended Loops for Silent Errors' >/dev/null 2>&1 && ! spelt --name tiny --handle x --stands-for X >/dev/null 2>&1 && ! spelt --name huge --handle shipped --stands-for 'Sweeps Heals Improves Protects Plus Every Day' >/dev/null 2>&1 && ! grep -qE '^\| (beat|tiny|huge) \|' $s/spelt/REGISTRY.md"
 expect "the row gets its handle and what it stands for, each cell under its own column" \
   "spelt --name helper --handle HELP --stands-for 'Handles Every Letter Problem' >/dev/null 2>&1 && grep -q '^| helper |  | cloud | routine:helper | 0 9 \* \* 3 | .* | you |  | help | Handles Every Letter Problem | you |\$' $s/spelt/REGISTRY.md"
+expect "a handle another row has, or that row's name, is refused" \
+  "! spelt --name helper2 --handle help --stands-for 'Handles Every Letter Problem' >/dev/null 2>&1 && ! grep -q '^| helper2 |' $s/spelt/REGISTRY.md"
+printf '## Registry\n\n| Loop | Project | Runtime | Job | Schedule | Charter | Outcome check | Read by | Supervisor | Escalates to | Role |\n|---|---|---|---|---|---|---|---|---|---|---|\n' > $s/spelt/old.md
+expect "an older registry's Read by, Supervisor and Escalates to get the parent" \
+  "AGENT_OPS_REGISTRY=$s/spelt/old.md scaffold --name olden --runtime cloud --schedule '0 9 * * 4' --floor 'unmeasured: x' --parent triage >/dev/null 2>&1 && grep -q '^| olden | .* | triage | triage | triage |  |\$' $s/spelt/old.md"
 expect "launchd refuses a schedule it can't express" "! scaffold --name ranged --runtime launchd --schedule '0 9 * * 1-5' --floor 'unmeasured: x' >/dev/null 2>&1"
 expect "a second loop adds no second heartbeat" "[ \$(grep -c '^| heartbeat |' $AGENT_OPS_DIR/REGISTRY.md) = 2 ]"
 expect "the registry holds all three loops" "[ \$(grep -cE '^\| (triage|growth|weekly) \|' $AGENT_OPS_DIR/REGISTRY.md) = 3 ]"

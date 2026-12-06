@@ -83,6 +83,12 @@ def args():
         p.error(f"--name is letters, digits, _ . and -, and not you, nobody or adhoc, nor {' or '.join(BUILTINS)}, the built-ins' names; pass one when the repo's folder name gives none")
     local_chief(a)
     a.handle = a.handle.strip().lower()
+    taken = {v.lower() for r in rows(registry("")[1], "Registry") for v in (r["Loop"], r.get("Job", ""), r.get("Job", "").partition(":")[2], r.get("Handle", ""))} \
+        | {b["handle"] for b in BUILTINS.values()} | {"you", "nobody", "adhoc"}
+    if not light and (a.handle or a.stands_for) and not re.fullmatch(r"[a-z]{3,6}", a.handle):
+        p.error("--handle is an acronym of 3 to 6 letters")
+    if not light and a.handle and a.handle in taken:
+        p.error(f"--handle {a.handle} is already a loop's, job's, built-in's or another handle's name")
     if not light and (a.handle or a.stands_for) and initials(a.stands_for) != a.handle:
         p.error("--stands-for is one capitalised word per letter of --handle, in order, like Handles Every Letter Problem for help")
     if not light and not a.handle and "Stands for" in columns():
@@ -182,10 +188,11 @@ def label(a):
 
 
 def registry_row(a, charter, header, check=None):
-    """The loop's row, its cells in the order of the registry's `header`; a column it has no value for stays blank."""
+    """The loop's row, its cells in the order of the registry's `header`; a column it has no value for stays blank. An
+    older registry's Read by, Supervisor and Escalates to are what Parent sets at once."""
     values = {"Loop": a.name, "Project": a.project, "Runtime": RUNTIMES[a.runtime]["runtime"], "Job": RUNTIMES[a.runtime]["job"].format(name=a.name),
               "Schedule": a.schedule, "Charter": f"`{charter}`", "Outcome check": check or f"report and Floor (`checks/{a.name}.py`)",
-              "Parent": a.parent, "Delivers to": a.delivers_to, "Role": a.role, "Handle": a.handle, "Stands for": a.stands_for}
+              **dict.fromkeys(("Parent", "Read by", "Supervisor", "Escalates to"), a.parent), "Delivers to": a.delivers_to, "Role": a.role, "Handle": a.handle, "Stands for": a.stands_for}
     return "| " + " | ".join(cell(values.get(h, "")) for h in header) + " |"
 
 
