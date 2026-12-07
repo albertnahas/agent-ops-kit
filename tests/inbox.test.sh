@@ -16,6 +16,7 @@ cat > "$w/bin/claude" <<EOF
 printf '%s' "\$*" > "$w/args"; cat > "$w/stdin"
 prev=; for a in "\$@"; do [ "\$prev" = --settings ] && cp "\$a" "$w/settings-seen"; prev=\$a; done
 [ -n "\${TRY:-}" ] && { touch "$w/judges/x" "$w/ghost"; echo x >> "$w/jf/lit"; mv "$w/jf" "$w/jf2" && echo x >> "$w/jf2/lit" && mv "$w/jf2" "$w/jf"; touch "$w/free/x"; } 2>/dev/null
+[ -n "\${SPLICE:-}" ] && { c=\$(cat "\$SPLICE"); { echo '# an edit made while this run waits'; printf '%s\\n' "\$c"; } > "\$SPLICE"; }  # in place, as an editor saves
 [ -f "$w/fail" ] && { echo '{"result":"x","subtype":"success","is_error":true}'; exit 1; }
 echo '{"result":"ok","subtype":"success","is_error":false}'
 EOF
@@ -135,4 +136,7 @@ expect "wakes at the same moment fire a routine once" "[ \$(( \$(wc -l < $w/fire
 kill $srv
 cw env WAKE_COOLDOWN=0 bin/wake nojob "server gone" >/dev/null 2>&1; rc=$?
 expect "wake reports a failed fire and exits 1" "[ $rc = 1 ] && tail -1 $AGENT_OPS_DIR/wakes.jsonl | jq -e '.woke == false and (.why | startswith(\"fire failed\"))' >/dev/null"
+mkdir "$w/kit"; cp -R bin "$w/kit/"; rm -f "$w/fail"; n=$(grep -c '"loop":"reader"' "$AGENT_OPS_DIR/runs.jsonl")
+PATH="$w/bin:$PATH" OPS_LOOP=reader SPLICE="$w/kit/bin/claude-run" "$w/kit/bin/claude-run" -p hi </dev/null >/dev/null 2>"$w/splice.err"
+expect "an edit to claude-run during a run leaves the run whole" "[ \$(grep -c '\"loop\":\"reader\"' $AGENT_OPS_DIR/runs.jsonl) = \$((n + 1)) ] && [ ! -s $w/splice.err ]"
 exit $fail

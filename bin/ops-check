@@ -5,6 +5,7 @@
 # one ledger line: {"loop","date","check":"pass"|"fail","detail"}. A loop's success is its
 # last check, not Claude's exit code, and a check also fails when the loop's last ledger line is a Claude run
 # that crashed (usage limit, API error): the files it checks may be yesterday's. Loop name defaults as in claude-run.
+{  # bash reads a script as it runs: the braces make it read all of this first, so a kit update mid-run cannot splice in new lines
 OPS="${AGENT_OPS_DIR:-$HOME/.agent-ops}"; mkdir -p "$OPS"
 LOOP="${OPS_LOOP:-$XPC_SERVICE_NAME}"; [[ "$LOOP" =~ ^(0?|application\..*)$ ]] && LOOP=adhoc
 [ "$1" = "-l" ] && { LOOP="$2"; shift 2; }
@@ -33,3 +34,4 @@ jq -cn --arg loop "$LOOP" --arg d "$(date +%FT%T)" --arg s "$status" --arg detai
 # rubric and logs it to quality.jsonl. It runs once a run, after the outcome is logged, and never changes the outcome.
 [ -f "$OPS/evals/loops/$LOOP.json" ] && "$(dirname "$0")/score" "$LOOP" 2>&1 | tail -20
 exit $code
+}
