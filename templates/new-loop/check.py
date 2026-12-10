@@ -29,7 +29,7 @@ else:
     print(f"{path} on {found[0]}" + (f" lacks: {', '.join(missing)}" if missing else ""))
     fails += [f"report lacks {s}" for s in missing]
 
-level = re.match(r"(at least|at most)\s+([\d,]*\.?\d+)", FLOOR, re.I)
+level = re.match(r"(at least|at most)\s+[$€£]?([\d,]*\.?\d+)", FLOOR, re.I)
 if level:
     out = subprocess.run(MEASURE, shell=True, cwd=REPO, capture_output=True, text=True)
     last = (out.stdout.strip().splitlines() or [""])[-1].replace(",", "")
