@@ -100,6 +100,8 @@ expect "a check fails when the Floor's number isn't met" "! python3 $AGENT_OPS_D
 out=$(scaffold --name weekly --runtime cloud --schedule "0 9 * * 1" --floor "unmeasured: no issue data yet" --parent triage 2>&1)
 expect "new-loop writes a cloud routine prompt that points at the charter" "[ \$? = 0 ] && grep -q 'Read docs/loops/weekly.md and run it' $AGENT_OPS_DIR/schedules/weekly.routine.md && [ ! -e $AGENT_OPS_DIR/runners/weekly.sh ]"
 expect "a loop with a Parent has it in the registry and its Orders" "grep -q '^| weekly |  | cloud | routine:weekly | .* | triage |  |  |\$' $AGENT_OPS_DIR/REGISTRY.md && grep -q '^Parent: triage, at the checkpoints it picks' docs/orders/weekly.md && grep -qx \"Next check: $(date +%F)\" docs/orders/weekly.md"
+out=$(scaffold --name revenue --runtime cloud --schedule "0 9 * * 4" --floor 'at least $600 gross in the last 30 days' --measure "echo 700" --parent triage 2>&1)
+expect "a Floor with a currency sign is a measured Floor" "[ \$? = 0 ] && grep -qF '| revenue |' $AGENT_OPS_DIR/REGISTRY.md"
 out=$(AGENT_OPS_REGISTRY=$s/elsewhere/fleet-registry.md scaffold --name movable --runtime cloud --schedule "0 9 * * 2" --floor "unmeasured: x" 2>&1)
 expect "AGENT_OPS_REGISTRY moves the registry row out of AGENT_OPS_DIR" "[ \$? = 0 ] && grep -q '^| movable |' $s/elsewhere/fleet-registry.md && ! grep -q '^| movable |' $AGENT_OPS_DIR/REGISTRY.md && grep -q 'fleet-registry.md' <<<\"\$out\""
 mkdir -p $s/spelt && printf '## Registry\n\n| Loop | Project | Runtime | Job | Schedule | Charter | Outcome check | Parent | Role | Handle | Stands for | Delivers to |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n' > $s/spelt/REGISTRY.md
