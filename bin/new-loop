@@ -46,7 +46,7 @@ INSTALL = {".claude/settings.json": ".claude/settings.json", "bin/claude-run": "
               for p in sorted((KIT / d).iterdir())}}
 GENERIC = {"letter", "number", "journey", "file", "name", "n", "how", "what"}  # template words that stay as written
 cell = lambda v: " ".join(str(v).split()).replace("|", "\\|")  # one line, with any | escaped, in a markdown table cell
-LEVEL = r"(at least|at most)\s+[\d,]*\.?\d+"
+LEVEL = r"(at least|at most)\s+[$€£]?[\d,]*\.?\d+"
 
 
 def args():
