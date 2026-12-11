@@ -37,17 +37,28 @@ git checkout -q main && git checkout -q -B edit && sed -i.bak 's/^- \*\*Source/-
 expect "a second Floor line is X" "! guard pr >/dev/null"
 git checkout -q main
 
+# two Floor lines, a number and a process: each pair unchanged or raised, at least one raised
+pair() { git checkout -q main && git checkout -q -B edit && printf '# Two\n\n<!-- mission -->\n- **Floor:** %s\n- **Floor:** %s\n<!-- /mission -->\n' "$1" "$2" > two.md && git add two.md && git commit -qm edit; guard pr; }
+pair "At least 5 replies a week" "every run's plan entry carries its reason" >/dev/null; git checkout -q main && git merge -q edit && git push -q origin main
+expect "raising the numeric of two Floor lines passes, in any case" "o=\$(pair 'At least 6 replies a week' \"every run's plan entry carries its reason\"); [ \$? = 0 ] && grep -q 'raises its Floor' <<<\"\$o\""
+expect "changing the process Floor beside a raise is X" "! pair 'At least 6 replies a week' \"every run's plan entry carries a reason\" >/dev/null"
+expect "removing one of two Floor lines is X" "git checkout -q main && git checkout -q -B edit && sed -i.bak '/every run/d' two.md && rm two.md.bak && git commit -qam edit && ! guard pr >/dev/null"
+git checkout -q main
+
 # check: old records carry no floor field, and the high-water mark only moves up
 tty "$c" "$kit/bin/mission-guard" bless $c >/dev/null
 store=$AGENT_OPS_DIR/missions.json
 expect "a record without a floor field compares clean" "jq -e '.[] | has(\"floor\") | not' $store >/dev/null && guard check >/dev/null"
 charter "at least 3 signup a week (baseline 1, 2026-11)" && land raise
-expect "check advances the stored Floor on a raise" "o=\$(guard check); [ \$? = 0 ] && grep -q '^raised: ' <<<\"\$o\" && jq -e '.[].floor == \"- **Floor:** at least 3 signup a week (baseline 1, 2026-11)\"' $store >/dev/null"
+expect "check advances the stored Floor on a raise" "o=\$(guard check); [ \$? = 0 ] && grep -q '^raised: ' <<<\"\$o\" && jq -e '.[] | select(.rel == \"charter.md\") | .floor == \"- **Floor:** at least 3 signup a week (baseline 1, 2026-11)\"' $store >/dev/null"
 charter "at least 2 signup a week (baseline 1, 2026-11)" && land lower
 expect "check reports drift below the high-water mark" "o=\$(guard check); [ \$? = 1 ] && grep -q 'its Floor loosened or was restated since' <<<\"\$o\""
 charter "at least 1 signup a week (baseline 1, 2026-11)" && land back
 expect "check reports drift back at the blessed Floor after a raise" "! guard check >/dev/null"
-expect "a drifted Floor leaves the high-water mark where it was" "jq -e '.[].floor | contains(\"at least 3 \")' $store >/dev/null"
+expect "a drifted Floor leaves the high-water mark where it was" "jq -e '.[] | select(.rel == \"charter.md\") | .floor | contains(\"at least 3 \")' $store >/dev/null"
+tty "two.md" "$kit/bin/mission-guard" bless two.md >/dev/null
+printf '# Two\n\n<!-- mission -->\n- **Floor:** At least 7 replies a week\n- **Floor:** every run\x27s plan entry carries its reason\n<!-- /mission -->\n' > two.md && land two
+expect "check advances the high-water mark of two Floor lines" "guard check >/dev/null; jq -e '.[] | select(.rel == \"two.md\") | .floor | contains(\"At least 7\")' $store >/dev/null"
 
 cd "$kit"
 bin/ops-check -l share -- echo good: 58.1% higher >/dev/null
