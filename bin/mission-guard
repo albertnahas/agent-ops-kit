@@ -13,8 +13,8 @@ The heartbeat runs check. The loop that grades PRs runs pr on each head (it need
 this file in the product repo works in the cloud; run the default branch's copy, never the PR's) and
 grades any non-zero exit X, whatever the model thinks.
 
-One line in a mission block is the parent's to raise: the Floor (`- **Floor:** at least|at most <number> ...`). A change
-that only moves its number the strict way (higher for at least, lower for at most) passes pr, and check advances the
+The Floor lines in a mission block (`- **Floor:** at least|at most <number> ...`) are the parent's to raise. A change
+that only moves their numbers the strict way (higher for at least, lower for at most) passes pr, and check advances the
 charter's recorded high-water Floor. Lowering it, restating it or making it unmeasured is still a hit and drift."""
 import datetime as dt, difflib, json, os, re, subprocess, sys
 from decimal import Decimal
@@ -26,7 +26,7 @@ OPEN = "<!-- mission -->"
 MARKER = re.compile(r"^[ \t]*(<!-- /?mission -->)[ \t]*$", re.M)
 ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
 FLOOR = re.compile(r"^[-*\s]*\*\*Floor:\*\*")
-LEVEL = re.compile(r"\b(at least|at most)\s+[$€£]?(\d+(?:,\d{3})*(?:\.\d+)?)")
+LEVEL = re.compile(r"\b(at least|at most)\s+[$€£]?(\d+(?:,\d{3})*(?:\.\d+)?)", re.I)
 
 
 def blocks(text):
@@ -53,13 +53,20 @@ def floor(bs):
     return "\n".join(l for b in bs for l in b.splitlines() if FLOOR.match(l))
 
 
-def raises(old, new):
-    """True when new is old's single Floor line with only its number moved the strict way."""
-    o, n = (LEVEL.search(l) if l and "\n" not in l else None for l in (old, new))
+def raised(old, new):
+    """True when Floor line new is old with only its number moved the strict way."""
+    o, n = LEVEL.search(old), LEVEL.search(new)
     if not (o and n) or old[:o.start(2)] + old[o.end(2):] != new[:n.start(2)] + new[n.end(2):]:
         return False
     a, b = (Decimal(m.group(2).replace(",", "")) for m in (o, n))
-    return b > a if o.group(1) == "at least" else b < a
+    return b > a if o.group(1).lower() == "at least" else b < a
+
+
+def raises(old, new):
+    """True when the Floor lines pair up in order, each unchanged or raised, and at least one raised."""
+    pairs = list(zip(old.splitlines(), new.splitlines()))
+    return len(old.splitlines()) == len(new.splitlines()) and all(o == n or raised(o, n) for o, n in pairs) \
+        and any(raised(o, n) for o, n in pairs)
 
 
 def git(repo, *args):
@@ -134,7 +141,7 @@ def check():
                 continue
             if raises(high, live):
                 e["floor"], raised = live, True
-                print(f"raised: {path}: its Floor is now {live.strip(' -*')}")
+                print(f"raised: {path}: its Floor rose\n{diff(high, live)}")
                 continue
             drift += 1
             print(f"drift: {path}: its Floor loosened or was restated since {e['blessed']}\n{diff(high, live)}")
