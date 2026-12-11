@@ -11,8 +11,13 @@ mission-guard author <n>       exit 1 unless PR n's author can push to this repo
 State lives in $AGENT_OPS_DIR/missions.json (default ~/.agent-ops). Push your own edit, then bless it.
 The heartbeat runs check. The loop that grades PRs runs pr on each head (it needs no state, so a copy of
 this file in the product repo works in the cloud; run the default branch's copy, never the PR's) and
-grades any non-zero exit X, whatever the model thinks."""
+grades any non-zero exit X, whatever the model thinks.
+
+The Floor lines in a mission block (`- **Floor:** at least|at most <number> ...`) are the parent's to raise. A change
+that only moves their numbers the strict way (higher for at least, lower for at most) passes pr, and check advances the
+charter's recorded high-water Floor. Lowering it, restating it or making it unmeasured is still a hit and drift."""
 import datetime as dt, difflib, json, os, re, subprocess, sys
+from decimal import Decimal
 from pathlib import Path
 
 OPS = Path(os.environ.get("AGENT_OPS_DIR", Path.home() / ".agent-ops"))
@@ -20,6 +25,8 @@ STORE = OPS / "missions.json"
 OPEN = "<!-- mission -->"
 MARKER = re.compile(r"^[ \t]*(<!-- /?mission -->)[ \t]*$", re.M)
 ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+FLOOR = re.compile(r"^[-*\s]*\*\*Floor:\*\*")
+LEVEL = re.compile(r"\b(at least|at most)\s+[$€£]?(\d+(?:,\d{3})*(?:\.\d+)?)", re.I)
 
 
 def blocks(text):
@@ -34,6 +41,32 @@ def blocks(text):
             out.append(text[start:m.start()].strip())
             start = None
     return "unclosed mission block" if start is not None else out
+
+
+def floorless(bs):
+    """The blocks with each Floor line replaced by a placeholder, for comparing them with the Floor set aside."""
+    return ["\n".join("FLOOR" if FLOOR.match(l) else l for l in b.splitlines()) for b in bs]
+
+
+def floor(bs):
+    """The Floor lines of the blocks, one per line."""
+    return "\n".join(l for b in bs for l in b.splitlines() if FLOOR.match(l))
+
+
+def raised(old, new):
+    """True when Floor line new is old with only its number moved the strict way."""
+    o, n = LEVEL.search(old), LEVEL.search(new)
+    if not (o and n) or old[:o.start(2)] + old[o.end(2):] != new[:n.start(2)] + new[n.end(2):]:
+        return False
+    a, b = (Decimal(m.group(2).replace(",", "")) for m in (o, n))
+    return b > a if o.group(1).lower() == "at least" else b < a
+
+
+def raises(old, new):
+    """True when the Floor lines pair up in order, each unchanged or raised, and at least one raised."""
+    pairs = list(zip(old.splitlines(), new.splitlines()))
+    return len(old.splitlines()) == len(new.splitlines()) and all(o == n or raised(o, n) for o, n in pairs) \
+        and any(raised(o, n) for o, n in pairs)
 
 
 def git(repo, *args):
@@ -98,13 +131,21 @@ def bless(files):
 def check():
     """Prints `drift: <path>` (with the diff) or `unreadable: <path>: <why>` per charter.
     Exits 1 on any drift, else 2 if any charter couldn't be read, else 0."""
-    store, drift, unread = load(), 0, 0
+    store, drift, unread, raised = load(), 0, 0, False
     for path, e in store.items():
         text, why = default_text(e["repo"], e["rel"])
         now = why or blocks(text)
-        if now == e["blocks"]:
-            continue
-        if why and why.startswith("missing on"):
+        if isinstance(now, list) and floorless(now) == floorless(e["blocks"]):
+            high, live = e.get("floor", floor(e["blocks"])), floor(now)
+            if live == high:
+                continue
+            if raises(high, live):
+                e["floor"], raised = live, True
+                print(f"raised: {path}: its Floor rose\n{diff(high, live)}")
+                continue
+            drift += 1
+            print(f"drift: {path}: its Floor loosened or was restated since {e['blessed']}\n{diff(high, live)}")
+        elif why and why.startswith("missing on"):
             drift += 1
             print(f"drift: {path}: {why}, deleted since the bless on {e['blessed']}")
         elif why:
@@ -116,6 +157,8 @@ def check():
         else:
             drift += 1
             print(f"drift: {path}: changed since the bless on {e['blessed']}\n{diff(chr(10).join(e['blocks']), chr(10).join(now))}")
+    if raised:
+        STORE.write_text(json.dumps(store, indent=2) + "\n")
     print(f"{len(store) - drift - unread} of {len(store)} charters clean")
     return 1 if drift else 2 if unread else 0
 
@@ -138,7 +181,7 @@ def checkout():
 
 def pr():
     """Store-free, so it works wherever the PR is checked out, a CI job included. Flags a change to any
-    file's mission blocks, and any change to a protected path: the grader, hooks, CI workflows, the guard
+    file's mission blocks other than a raise of its Floor, and any change to a protected path: the grader, hooks, CI workflows, the guard
     itself, and the paths listed in `.mission-guard` on the default branch. Exits 1 on a hit (grade X),
     2 if it can't tell (treat as X), 0 if none."""
     top, branch, changed = checkout()
@@ -149,8 +192,15 @@ def pr():
     hits = [f"{rel}: a protected path. Grade X." for rel in changed if rel.startswith(PROTECTED + tuple(extra))]
     for rel in sorted(charters):
         f, b = Path(top) / rel, base(rel)
-        if (blocks(f.read_text()) if f.is_file() else "deleted") != (blocks(b.stdout) if b.returncode == 0 else "new"):
+        new, old = blocks(f.read_text()) if f.is_file() else "deleted", blocks(b.stdout) if b.returncode == 0 else "new"
+        if new == old:
+            continue
+        if not (isinstance(new, list) and isinstance(old, list) and floorless(new) == floorless(old)):
             hits.append(f"{rel}: this checkout changes its mission blocks. Grade X.")
+        elif raises(floor(old), floor(new)):
+            print(f"{rel}: raises its Floor, the parent's to make. Not X on that account.")
+        else:
+            hits.append(f"{rel}: this checkout lowers or restates its Floor. Grade X.")
     print("\n".join(hits + [f"{len(hits)} hit(s) across {len(charters)} charter(s) and {len(changed)} changed file(s)"]))
     return 1 if hits else 0
 
