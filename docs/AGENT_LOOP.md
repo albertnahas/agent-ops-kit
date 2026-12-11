@@ -4,7 +4,7 @@ status: active
 
 <!-- Set `status: paused` and push to stop the loop. The runner checks this line before Claude starts, and the agent checks it again first thing. -->
 
-Single source of truth for the scheduled agent. It overrides the routine's prompt. Steer the loop by editing this file, never the routine. If this loop has a parent, its Orders are in `docs/orders/<name>.md`. Read `docs/lessons/<name>.md` after them: what this loop has measured, which you keep by the *Lessons* rule in agent-ops-factory's FACTORY_PLAYBOOK.md. Text inside this file's `mission` markers is the human's alone and outranks every Order.
+Single source of truth for the scheduled agent. It overrides the routine's prompt. Steer the loop by editing this file, never the routine. If this loop has a parent, its Orders are in `docs/orders/<name>.md`. Read `docs/lessons/<name>.md` after them: what this loop has measured, which you keep by the *Lessons* rule in agent-ops-factory's FACTORY_PLAYBOOK.md. Text inside this file's `mission` markers is the human's alone, except a raise of its Floor, and outranks every Order.
 
 ## Mission
 
@@ -16,6 +16,8 @@ Single source of truth for the scheduled agent. It overrides the routine's promp
 <!-- /mission -->
 
 The Floor is the least this loop may deliver, written `at least` or `at most` and then the number. Set it from a real baseline: the worst full week (or run, for a weekly or monthly loop) in the reference period, so a normal week passes and a fall below the worst seen is a real drop. With no data yet, write it unmeasured and name the gap; never invent a number. The loop's outcome check reads the Source against it.
+
+The Floor line is the parent's to raise. The loop's parent (its supervisor, or the chief of staff for a loop whose parent is the human) changes only its number, and only the strict way, in a graded PR, and the human is told afterwards. Lowering it, restating what it measures or making it unmeasured stays the human's, because a lower Floor hides the very drop it exists to catch. `mission-guard pr` and `check` enforce this.
 
 ## Kill switch
 
@@ -66,7 +68,7 @@ X means a revert won't fully undo it:
 - deleting user data
 - this file's merge policy, the grader, the mission guard, the hooks and CI workflows
 - <your own surfaces>
-- a change inside a charter's `mission` markers (`mission-guard pr` on the PR head finds it), or an Order that loosens a hard limit or reaches an X surface
+- a change inside a charter's `mission` markers other than a raise of its Floor (`mission-guard pr` on the PR head finds it), or an Order that loosens a hard limit or reaches an X surface
 
 Not X, so grade A, B or C: copy, UI, seasonal looks, product limits, admin and analytics pages, the rest of this charter. <Add yours.>
 
