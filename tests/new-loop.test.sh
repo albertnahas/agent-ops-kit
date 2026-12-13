@@ -56,6 +56,8 @@ expect "--chief installs the chief of staff: charter, queue, check, runner and s
 expect "the chief is Role chief, and it adopts the heartbeat and every loop whose parent was you" "grep -q '^| chief |  | mac | com.agent-ops.chief | .* | \`docs/loops/chief.md\` | .*checks/chief.py.* | you |  | chief |\$' $reg && grep -q '^| heartbeat |  | mac | .* | chief |  |  |\$' $reg && grep -q '^| triage | .* | chief |  |  |\$' $reg && ! grep -q 'Schedule the heartbeat' <<<\"\$out\""
 expect "the chief's charter is filled, with its kill switch and its paths" "! grep -q '{{' docs/loops/chief.md && grep -q 'launchctl bootout gui/\$(id -u)/com.agent-ops.chief' docs/loops/chief.md && grep -qF \"$AGENT_OPS_DIR/QUEUE.md\" docs/loops/chief.md"
 expect "the chief's runner runs the heartbeat before Claude" "[ \$(grep -n 'bin/heartbeat.py' $AGENT_OPS_DIR/runners/chief.sh | cut -d: -f1) -lt \$(grep -n 'claude-run' $AGENT_OPS_DIR/runners/chief.sh | cut -d: -f1) ]"
+l=$kit/templates/listening-loop/LISTEN_LOOP.md
+expect "the listening-loop template starts paused, keeps three mission blocks and the report's ten parts" "grep -q '^status: paused\$' $l && [ \$(grep -c '^<!-- mission -->' $l) = 3 ] && for h in TLDR Numbers People 'Looking for' 'Coming back' Escalations 'Orders requests' 'For strategy' Handoff 'Next run: YYYY-MM-DD'; do grep -q \"\$h\" $l || exit 1; done"
 expect "--chief refuses a second chief" "! $kit/bin/new-loop --chief --repo $s/app >/dev/null 2>&1"
 
 land "triage loop"
