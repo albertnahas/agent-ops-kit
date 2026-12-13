@@ -82,6 +82,15 @@ expect "the chief's check passes an empty queue" "$cq | grep -q 'queue valid, 0 
 echo "$(date +%F) | check | look at x | chief | read it | read | agent" >> $AGENT_OPS_DIR/QUEUE.md
 expect "the chief's check fails a chief item due today that wasn't worked" "! o=\$($cq) && grep -q 'line 3: chief item due' <<<\"\$o\""
 sed -i.bak '3,$d' $AGENT_OPS_DIR/QUEUE.md && rm $AGENT_OPS_DIR/QUEUE.md.bak
+expect "--chief writes the queue cap once, at the kit's default of 50" "jq -e '.queue_cap == 50' $AGENT_OPS_DIR/chief.json >/dev/null && ! grep -qE '\\b(30|50)\\b' docs/loops/chief.md $AGENT_OPS_DIR/checks/chief.py"
+echo '{"queue_cap": 3}' > $AGENT_OPS_DIR/chief.json
+d=2099-01-01; for l in "founder|chief|a" "agent|you|b" "agent|chief|c" "agent|chief|d" "agent|you|e" "agent|chief|f"; do IFS='|' read src own it <<<"$l"; echo "$d | k | $it | $own | n | w | $src" >> $AGENT_OPS_DIR/QUEUE.md; done
+expect "the chief's check reads the queue cap from chief.json" "! o=\$($cq) && grep -q '6 open lines, the queue cap is 3' <<<\"\$o\""
+expect "--over-cap picks the oldest agent lines the human doesn't own, never a founder or a you line" "[ \"\$($cq --over-cap | cut -d'|' -f3 | tr -d ' ' | tr '\\n' ' ')\" = 'c d f ' ]"
+echo '{"queue_cap": 1}' > $AGENT_OPS_DIR/chief.json
+sed -i.bak '/| chief | n | w | agent$/d' $AGENT_OPS_DIR/QUEUE.md && rm $AGENT_OPS_DIR/QUEUE.md.bak
+expect "over the cap with only founder and you lines left, --over-cap picks none and the check still fails" "[ -z \"\$($cq --over-cap)\" ] && ! $cq >/dev/null"
+echo '{"queue_cap": 50}' > $AGENT_OPS_DIR/chief.json && sed -i.bak '3,$d' $AGENT_OPS_DIR/QUEUE.md && rm $AGENT_OPS_DIR/QUEUE.md.bak
 printf 'One thing needs you\nRenew the domain by Friday.\n' > $AGENT_OPS_DIR/BRIEF.md
 expect "with no notifier the brief is kept and the chief's check fails" "env -u AGENT_OPS_NOTIFY $AGENT_OPS_DIR/runners/chief.sh; [ -f $AGENT_OPS_DIR/BRIEF.md ] && tail -1 $AGENT_OPS_DIR/runs.jsonl | jq -e '.loop == \"chief\" and .check == \"fail\" and (.detail | contains(\"BRIEF.md\"))' >/dev/null"
 expect "every chief run starts with a heartbeat run" "grep -E '\"loop\": ?\"(heartbeat|chief)\"' $AGENT_OPS_DIR/runs.jsonl | tail -3 | jq -r .loop | tr '\n' ' ' | grep -qx 'heartbeat chief chief ' && [ -f $AGENT_OPS_DIR/ALERTS.md ]"

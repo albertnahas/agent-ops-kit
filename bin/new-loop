@@ -406,7 +406,7 @@ def adopt(boss):
 
 
 def chief(a):
-    """Installs the built-in chief of staff: its charter in the repo, its queue, check, runner and schedule file in
+    """Installs the built-in chief of staff: its charter in the repo, its queue, queue cap, check, runner and schedule file in
     AGENT_OPS_DIR, and its registry row. The heartbeat's Parent becomes the chief."""
     n = builtin(a, "chief", parent="you", **{k: v for k, v in vars(a).items() if k in ("runtime", "schedule", "budget", "turns") and v})
     charter, check = Path("docs/loops/chief.md"), OPS / "checks/chief.py"
@@ -423,7 +423,7 @@ def chief(a):
     taken = [str(f) for f in files if f.exists()] + [f"the row for chief in {REGISTRY}"] * bool(registry("chief")[3])
     if taken:
         sys.exit("new-loop won't overwrite: " + ", ".join(taken))
-    files.update({OPS / f: (KIT / "templates/builtins" / f).read_text() for f in ("QUEUE.md", "DONE.md") if not (OPS / f).exists()})
+    files.update({OPS / f: (KIT / "templates/builtins" / f).read_text() for f in ("QUEUE.md", "DONE.md", "chief.json") if not (OPS / f).exists()})
     write(files)
     copied = install_tools(a.repo)
     register(n, charter, f"{BUILTINS['chief']['check']} (`checks/chief.py`)")
