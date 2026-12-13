@@ -43,6 +43,30 @@ expect "a run with no 1% line logs no friction" "grep '\"loop\":\"limited\"' $AG
 printf '#!/bin/sh\nprintf %%s '"'"'{"result":"Done.\\narm: A\\n**arm: B**\\nharm: A","subtype":"success","is_error":false}'"'"'\n' > "$stub/claude"
 PATH="$stub:$PATH" OPS_LOOP=split bin/claude-run -p hi >/dev/null 2>&1
 expect "claude-run logs the last arm line as arm" "grep '\"loop\":\"split\"' $AGENT_OPS_DIR/runs.jsonl | jq -e '.arm == \"B\"' >/dev/null"
+printf '#!/bin/sh\nprintf %%s '"'"'{"result":"Done.\\nImpact: shipped - a guess\\n**Impact: Users — answered 6 customer emails, sorted 2 refunds**","subtype":"success","is_error":false}'"'"'\n' > "$stub/claude"
+PATH="$stub:$PATH" OPS_LOOP=helped bin/claude-run -p hi >/dev/null 2>&1
+expect "claude-run asks every run for its impact line" "grep -q 'Then one plain line that starts \"Impact:\"' $AGENT_OPS_DIR/args"
+expect "claude-run logs the last impact line as its tier and words, the bold and dash stripped" "grep '\"loop\":\"helped\"' $AGENT_OPS_DIR/runs.jsonl | jq -e '.impact_tier == \"users\" and .impact == \"answered 6 customer emails, sorted 2 refunds\"' >/dev/null"
+expect "a run with no impact line logs none: unknown, not none" "grep '\"loop\":\"split\"' $AGENT_OPS_DIR/runs.jsonl | jq -e 'has(\"impact\") | not' >/dev/null"
+bin/ops-check -l helped -- true >/dev/null
+expect "ops-check carries the run's impact onto its check line" "grep '\"loop\":\"helped\"' $AGENT_OPS_DIR/runs.jsonl | tail -1 | jq -e '.check == \"pass\" and .impact_tier == \"users\" and (.impact | startswith(\"answered 6\"))' >/dev/null"
+bin/ops-check -l helped -- true >/dev/null
+expect "a second check after the same run credits no impact" "grep '\"loop\":\"helped\"' $AGENT_OPS_DIR/runs.jsonl | tail -1 | jq -e 'has(\"impact\") | not' >/dev/null"
+bin/ops-check -l measured -- sh -c 'echo published; echo "impact: money - 3 premium sales, EUR 27"' >/dev/null
+expect "a check's own impact line is logged, measured rather than claimed" "grep '\"loop\":\"measured\"' $AGENT_OPS_DIR/runs.jsonl | tail -1 | jq -e '.impact_tier == \"money\" and .impact == \"3 premium sales, EUR 27\"' >/dev/null"
+printf '#!/bin/sh\nprintf %%s '"'"'{"result":"Done.\\n- Impact: users-facing dashboard shipped\\n```\\nImpact: money - an example\\n```","subtype":"success","is_error":false}'"'"'\n' > "$stub/claude"
+PATH="$stub:$PATH" OPS_LOOP=shaped bin/claude-run -p hi >/dev/null 2>&1
+expect "a tier must stand alone, and a line in a code fence is no impact" "grep '\"loop\":\"shaped\"' $AGENT_OPS_DIR/runs.jsonl | jq -e 'has(\"impact\") | not' >/dev/null"
+printf '#!/bin/sh\nprintf %%s '"'"'{"result":"Done.\\n## `Impact: shipped - pricing page live`","subtype":"success","is_error":false}'"'"'\n' > "$stub/claude"
+PATH="$stub:$PATH" OPS_LOOP=shaped bin/claude-run -p hi >/dev/null 2>&1
+expect "a heading or backticks around the line are fine" "grep '\"loop\":\"shaped\"' $AGENT_OPS_DIR/runs.jsonl | tail -1 | jq -e '.impact == \"pricing page live\" and .impact_tier == \"shipped\"' >/dev/null"
+expect "a failed check vouches for no impact" "! bin/ops-check -l shaped -- false >/dev/null; grep '\"loop\":\"shaped\"' $AGENT_OPS_DIR/runs.jsonl | tail -1 | jq -e '.check == \"fail\" and (has(\"impact\") | not)' >/dev/null"
+bin/ops-check -l nothing -- echo 'impact: none' >/dev/null
+expect "a check that measured none says nothing changed" "grep '\"loop\":\"nothing\"' $AGENT_OPS_DIR/runs.jsonl | tail -1 | jq -e '.impact_tier == \"none\" and .impact == \"nothing changed outside the fleet\"' >/dev/null"
+G="$AGENT_OPS_DIR/glued"; mkdir "$G"
+printf '{"loop":"glued","exit":0,"impact":"a","impact_tier":"users"}{"loop":"glued","exit":0,"impact":"b","impact_tier":"users"}\n' > "$G/runs.jsonl"
+AGENT_OPS_DIR="$G" bin/ops-check -l glued -- true >/dev/null
+expect "a broken last ledger line never costs the check its line" "tail -1 $G/runs.jsonl | jq -e '.loop == \"glued\" and .check == \"pass\" and .impact_tier == \"users\"' >/dev/null"
 expect "a run with no arm line logs no arm" "grep '\"loop\":\"rubbed\"' $AGENT_OPS_DIR/runs.jsonl | jq -e 'has(\"arm\") | not' >/dev/null"
 printf '#!/bin/sh\nprintf %%s '"'"'{"result":"ok","subtype":"success","is_error":false,"total_cost_usd":0.5,"modelUsage":{"claude-opus-5-5":{"costUSD":0.4},"claude-haiku-5-5":{"costUSD":0.1},"odd":{"costUSD":"x"}}}'"'"'\n' > "$stub/claude"
 PATH="$stub:$PATH" OPS_LOOP=models bin/claude-run -p hi >/dev/null 2>&1
