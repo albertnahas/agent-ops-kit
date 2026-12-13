@@ -4,7 +4,9 @@ status: paused
 
 <!-- It starts paused. Set `status: active` and push only once the product's privacy policy says conversations or usage logs are kept and read. The runner checks this line before Claude starts, and the agent checks it again first thing. -->
 
-Create the loop with `new-loop` (name it `listen`, weekly), then fill this template into the charter it wrote: every `<angle bracket>`, with the human's own words in the `mission` blocks, which they bless again. The reference is MochiPal's `docs/LISTEN_LOOP.md`. Single source of truth for `<loop name>`. Once a week it reads what real people did with <product>, in their own words, and writes down what they looked for, where they stopped and why anyone came back. During a launch an Order can make it daily. Its parent is `<parent loop>`, which reads its reports and writes its Orders in `docs/orders/listen.md`. Its findings feed the strategy loop. Text inside this file's `mission` markers is the human's alone and outranks every Order.
+<!-- For the template's author: create the loop with `new-loop` (name it `listen`), then fill this template into the charter it wrote: every `<angle bracket>`, with the human's own words in the `mission` blocks, which they bless again. Delete this comment. -->
+
+Single source of truth for `<loop name>`. <Cadence: once a week, or every day through a launch> it reads what real people did with <product>, in their own words, and writes down what they looked for, where they stopped and why anyone came back. During a launch an Order can make it daily. Its parent is `<parent loop>`, which reads its reports and writes its Orders in `docs/orders/listen.md`. Its findings feed the strategy loop. Text inside this file's `mission` markers is the human's alone and outranks every Order.
 
 Then read `docs/lessons/listen.md`, what this loop has measured about its own work, and keep it by the rule at its top.
 
@@ -27,6 +29,7 @@ Then read `docs/lessons/listen.md`, what this loop has measured about its own wo
 ## Hard limits
 
 <!-- mission -->
+- Read no log until the product's privacy policy says usage or conversations are kept and read. Until then `status:` stays `paused`.
 - Contact nobody and message nobody. Anything for the human goes up through the parent.
 - Name nobody. A person is their device or user id's first 8 characters. No names, emails, places or anything else a person told the product that could identify them, in any file. Quote words only to show what someone looked for, and keep a quote under 15 words.
 - At most <N> log pages a run (<rows> rows), each saved to a file and read there, never fetched twice. No offset paging, no search queries, no subagents over the logs. Set it from the store's daily read limit.
