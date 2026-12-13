@@ -43,6 +43,17 @@ expect "a run with no 1% line logs no friction" "grep '\"loop\":\"limited\"' $AG
 printf '#!/bin/sh\nprintf %%s '"'"'{"result":"Done.\\narm: A\\n**arm: B**\\nharm: A","subtype":"success","is_error":false}'"'"'\n' > "$stub/claude"
 PATH="$stub:$PATH" OPS_LOOP=split bin/claude-run -p hi >/dev/null 2>&1
 expect "claude-run logs the last arm line as arm" "grep '\"loop\":\"split\"' $AGENT_OPS_DIR/runs.jsonl | jq -e '.arm == \"B\"' >/dev/null"
+printf '#!/bin/sh\nprintf %%s '"'"'{"result":"Done.\\nImpact: shipped - a guess\\n**Impact: Users — answered 6 customer emails, sorted 2 refunds**","subtype":"success","is_error":false}'"'"'\n' > "$stub/claude"
+PATH="$stub:$PATH" OPS_LOOP=helped bin/claude-run -p hi >/dev/null 2>&1
+expect "claude-run asks every run for its impact line" "grep -q 'Then one plain line that starts \"Impact:\"' $AGENT_OPS_DIR/args"
+expect "claude-run logs the last impact line as its tier and words, the bold and dash stripped" "grep '\"loop\":\"helped\"' $AGENT_OPS_DIR/runs.jsonl | jq -e '.impact_tier == \"users\" and .impact == \"answered 6 customer emails, sorted 2 refunds\"' >/dev/null"
+expect "a run with no impact line logs none: unknown, not none" "grep '\"loop\":\"split\"' $AGENT_OPS_DIR/runs.jsonl | jq -e 'has(\"impact\") | not' >/dev/null"
+bin/ops-check -l helped -- true >/dev/null
+expect "ops-check carries the run's impact onto its check line" "grep '\"loop\":\"helped\"' $AGENT_OPS_DIR/runs.jsonl | tail -1 | jq -e '.check == \"pass\" and .impact_tier == \"users\" and (.impact | startswith(\"answered 6\"))' >/dev/null"
+bin/ops-check -l helped -- true >/dev/null
+expect "a second check after the same run credits no impact" "grep '\"loop\":\"helped\"' $AGENT_OPS_DIR/runs.jsonl | tail -1 | jq -e 'has(\"impact\") | not' >/dev/null"
+bin/ops-check -l measured -- sh -c 'echo published; echo "impact: money - 3 premium sales, EUR 27"' >/dev/null
+expect "a check's own impact line is logged, measured rather than claimed" "grep '\"loop\":\"measured\"' $AGENT_OPS_DIR/runs.jsonl | tail -1 | jq -e '.impact_tier == \"money\" and .impact == \"3 premium sales, EUR 27\"' >/dev/null"
 expect "a run with no arm line logs no arm" "grep '\"loop\":\"rubbed\"' $AGENT_OPS_DIR/runs.jsonl | jq -e 'has(\"arm\") | not' >/dev/null"
 printf '#!/bin/sh\nprintf %%s '"'"'{"result":"ok","subtype":"success","is_error":false,"total_cost_usd":0.5,"modelUsage":{"claude-opus-5-5":{"costUSD":0.4},"claude-haiku-5-5":{"costUSD":0.1},"odd":{"costUSD":"x"}}}'"'"'\n' > "$stub/claude"
 PATH="$stub:$PATH" OPS_LOOP=models bin/claude-run -p hi >/dev/null 2>&1

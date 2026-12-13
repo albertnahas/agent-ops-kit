@@ -8,6 +8,8 @@
 # else adhoc: a run by hand is no loop, and the heartbeat counts its cost without alerting on it.
 # Every run is also asked for its 1%: one line naming what slowed it down or went wrong and what would fix it, logged as
 # `friction`. The loop only reports it; a separate improver decides whether to act, and a script judges the change.
+# And for its impact: one line `Impact: <tier> - <words>`, what the run changed outside the fleet, logged as `impact_tier` (users,
+# money, shipped, internal or none) and `impact`. The run only says it; ops-check vouches for it on the check line it writes next.
 # A run on an A/B Order ends with a line `arm: A` or `arm: B`, the arm it followed, logged as `arm` for agent-ops-factory's ab_read.py.
 # A failed run also logs why, so a retry knows when to try again: `reason` is quota (with `resets_at`, local time, when the
 # limit message names one), overloaded, network or crash. AGENT_OPS_NOW (epoch seconds) replays a run's end time in tests.
@@ -98,6 +100,7 @@ if ((${#notes[@]})); then
   for f in "${notes[@]}"; do INBOX+=$'\n\n--- '"$(basename "$f")"$' ---\n'"$(head -c 4000 "$f")"; done
 fi
 ONE_PCT='In your final reply, not in any file you write, include one plain line that starts "1%:" and names the one thing that slowed this run down or went wrong, and what would fix it. Only report it: never change your own instructions to fix it.'
+ONE_PCT+=' Then one plain line that starts "Impact:", then one word, then " - " and what this run changed outside the fleet, in plain words with numbers, as in "Impact: users - answered 6 customer emails, sorted 2 refunds". The word is users if people outside the fleet got something, money if revenue or cost moved, shipped if a change went live, internal if it only made work for the fleet (a report, a plan, a PR not merged yet), none if nothing changed, and then say what it set out to deliver and why it did not.'
 if [ -n "$INBOX" ]; then out=$("${sandbox[@]}" claude "${args[@]}" --append-system-prompt "$ONE_PCT$RO" --output-format json <<<"$INBOX"); code=$?
 else out=$("${sandbox[@]}" claude "${args[@]}" --append-system-prompt "$ONE_PCT$RO" --output-format json); code=$?; fi; end=${AGENT_OPS_NOW:-$(date +%s)}
 if ((${#notes[@]})) && [ $code = 0 ] && jq -e '.is_error != true' <<<"$out" >/dev/null 2>&1; then
@@ -117,6 +120,8 @@ fi
    + ([.modelUsage // {} | objects | to_entries[] | {key, value: (.value.costUSD | numbers)}] | if length > 0 then {models: from_entries} else {} end)
    + (if $inbox > 0 then {inbox:$inbox,waited_s:$waited} else {} end) + (if $ro > 0 then {readonly:$ro} else {} end)
    + ([.result // "" | strings | splits("\n") | select(test("^[\\s*]*1%:"))] | last // "" | sub("^[\\s*]*1%:[\\s*]*"; "") | sub("[\\s*]+$"; "") | if . == "" then {} else {friction: .[:300]} end)
+   + ([.result // "" | strings | splits("\n") | capture("^[\\s*]*impact:[\\s*]*(?<t>users|money|shipped|internal|none)\\b[\\s*:,—–-]*(?<w>.*?)[\\s*]*$"; "i")] | last
+      | if . == null or .w == "" then {} else {impact_tier: (.t | ascii_downcase), impact: .w[:200]} end)
    + ([.result // "" | strings | splits("\n") | capture("^[\\s*]*arm:\\s*(?<arm>[AB])\\b")] | last // {})
    + if $exit != 0 or .is_error == true then .result // "" | tostring | why($end) else {} end' \
   <<<"$out" >>"$OPS/runs.jsonl" 2>/dev/null \

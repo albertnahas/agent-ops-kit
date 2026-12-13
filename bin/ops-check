@@ -26,10 +26,16 @@ total=; if [ "$better" = total ]; then
   before=$(grep -F "\"loop\":\"$LOOP\"" "$OPS/runs.jsonl" | jq -r --arg w "$week" 'select(.total != null and .date <= $w) | .total' 2>/dev/null | tail -1)
   value=$([ -n "$before" ] && jq -n "$total - $before")
 fi
+# Impact: what the run changed outside the fleet (claude-run). A check line carries the impact of the run it checks, the loop's
+# last ledger line when that is a run, so a second check credits nothing; a check that prints `impact: <tier> - <words>` itself
+# says it instead, measured rather than claimed. Tiers: users, money, shipped, internal, none.
+impact=$(grep -F "\"loop\":\"$LOOP\"" "$OPS/runs.jsonl" 2>/dev/null | tail -1 | jq -c 'select(has("check") | not) | select(.impact) | {impact, impact_tier}' 2>/dev/null)
+said=$(printf '%s\n' "$out" | tr -d '\r' | grep -iE '^impact: (users|money|shipped|internal|none)\b' | tail -1)
+[ -n "$said" ] && impact=$(jq -cn --arg s "$said" '$s | capture("^impact: (?<t>[a-z]+)\\b[\\s:,—–-]*(?<w>.*)$"; "i") | {impact: .w[:200], impact_tier: (.t | ascii_downcase)} | select(.impact != "")')
 jq -cn --arg loop "$LOOP" --arg d "$(date +%FT%T)" --arg s "$status" --arg detail "$(printf '%s' "$out" | tail -3 | iconv -c -f UTF-8 -t UTF-8 | cut -c1-300)" \
-  --arg value "$value" --arg better "$better" --arg bar "$bar" --arg total "$total" \
+  --arg value "$value" --arg better "$better" --arg bar "$bar" --arg total "$total" --argjson impact "${impact:-"{}"}" \
   '{loop:$loop,date:$d,check:$s,detail:$detail} + if $value == "" then {} else {value:($value|tonumber),better:$better}
-   + if $bar == "" then {} else {bar:($bar|tonumber)} end end + if $total == "" then {} else {total:($total|tonumber)} end' | tee -a "$OPS/runs.jsonl"
+   + if $bar == "" then {} else {bar:($bar|tonumber)} end end + if $total == "" then {} else {total:($total|tonumber)} end + $impact' | tee -a "$OPS/runs.jsonl"
 # Quality: when the loop has an eval binding ($OPS/evals/loops/<loop>.json), bin/score grades what this run produced against its
 # rubric and logs it to quality.jsonl. It runs once a run, after the outcome is logged, and never changes the outcome.
 [ -f "$OPS/evals/loops/$LOOP.json" ] && "$(dirname "$0")/score" "$LOOP" 2>&1 | tail -20
