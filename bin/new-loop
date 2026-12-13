@@ -15,7 +15,7 @@ Writes, refusing to overwrite any of them:
   $AGENT_OPS_DIR/schedules/...    a launchd plist, a crontab line, or a routine or app task prompt, not installed
   $AGENT_OPS_REGISTRY             one new row (default $AGENT_OPS_DIR/REGISTRY.md)
 and copies into REPO whatever the charter relies on that it lacks: the grader, the hooks, claude-run,
-ops-check, scripts/mission-guard and docs/DECISIONS.md. Text for mission blocks is the user's, verbatim.
+ops-check and the impact.jq they share, scripts/mission-guard and docs/DECISIONS.md. Text for mission blocks is the user's, verbatim.
 It commits, pushes, blesses and schedules nothing: it prints those steps.
 
 Into an AGENT_OPS_DIR where nothing has run yet, it also writes the built-in heartbeat (the spec's `builtins`).
@@ -40,7 +40,7 @@ BUILTINS = {b["id"]: b for b in SPEC["builtins"]["loops"]}
 OPS = Path(os.environ.get("AGENT_OPS_DIR", Path.home() / ".agent-ops")).expanduser()
 REGISTRY = Path(os.environ.get("AGENT_OPS_REGISTRY", OPS / "REGISTRY.md")).expanduser()
 INSTALL = {".claude/settings.json": ".claude/settings.json", "bin/claude-run": "bin/claude-run",
-           "bin/ops-check": "bin/ops-check", "bin/mission-guard": "scripts/mission-guard",
+           "bin/ops-check": "bin/ops-check", "bin/impact.jq": "bin/impact.jq", "bin/mission-guard": "scripts/mission-guard",
            "docs/DECISIONS.md": "docs/DECISIONS.md",
            **{str(p.relative_to(KIT)): str(p.relative_to(KIT)) for d in (".claude/agents", ".claude/hooks")
               for p in sorted((KIT / d).iterdir())}}

@@ -34,7 +34,7 @@ One real loop, start to finish, on a Mac. The example is `readme-links`: each mo
    - `~/.agent-ops/checks/readme-links.py`: the outcome check, plain Python with no model.
    - `~/.agent-ops/runners/readme-links.sh`: the runner. It checks the charter's `status:` line, runs Claude with the caps, then the check.
    - `~/.agent-ops/schedules/com.agent-ops.readme-links.plist`: the launchd schedule. It isn't installed yet.
-   - A row in `~/.agent-ops/REGISTRY.md`, and copies of the grader, hooks, `bin/claude-run`, `bin/ops-check`, `scripts/mission-guard`, `.claude/settings.json` and `docs/DECISIONS.md` if your repo lacks them.
+   - A row in `~/.agent-ops/REGISTRY.md`, and copies of the grader, hooks, `bin/claude-run`, `bin/ops-check` (and the `bin/impact.jq` they share), `scripts/mission-guard`, `.claude/settings.json` and `docs/DECISIONS.md` if your repo lacks them.
    - The built-in heartbeat, because nothing has run from `~/.agent-ops` yet: a runner, a schedule file and a registry row. Step 8 covers it.
 5. **The outcome check.** new-loop fills it from your Floor. With an unmeasured Floor it checks one thing: `docs/ops-reports/readme-links/<today>.md` is on a branch of origin with every report section. A measured Floor also takes `--measure` (see [the skill's step 2](skills/new-loop/SKILL.md#2-write-the-check-before-anything-else)). Dry run it:
 
