@@ -5,7 +5,8 @@ Reads $AGENT_OPS_DIR/runs.jsonl (written by claude-run and ops-check) and alerts
 - failed its last outcome check (or, with no check, its last Claude run crashed: not success, a non-zero exit, or is_error)
 - went silent: no run for twice its usual gap
 - cost over 3x its usual on the last run, and more than any of the 14 before it. Usual is the median of those 14, and the
-  advisor's share is left out of both: it is called on some runs and not others, so it says nothing about the loop's own work
+  advisor's share is left out of both: it is called on some runs and not others, so it says nothing about the loop's own work.
+  A model every one of those runs used is the loop's own, advisor or not
 Runs logged as adhoc (claude-run or ops-check with no loop name) are no loop: they count in COSTS.md and never alert.
 With a registry ($AGENT_OPS_REGISTRY, default $AGENT_OPS_DIR/REGISTRY.md), a loop with no row in its Registry or Services
 table is retired: it never alerts, unless it ran after the registry's last edit, which is an unregistered alert.
@@ -77,11 +78,12 @@ def advisor():
     return name if isinstance(name, str) else None
 
 ADVISOR = advisor()
-def own_cost(r):
-    """A run's cost without its advisor's share; all of it when under a tenth would be left, since then that model did the work."""
-    ms = r.get("models") if isinstance(r.get("models"), dict) else {}
-    own = r["cost"] - sum(v for m, v in ms.items() if ADVISOR and ADVISOR in m and type(v) in (int, float) and 0 <= v <= r["cost"])
-    return own if own >= r["cost"] / 10 else r["cost"]
+def own_costs(runs):
+    """Each run's cost without its advisor's share. A loop's main model is in every run and an advisor only in some, so when
+    every run that logged its models used the advisor's, that model is the loop's own and nothing is left out."""
+    shares = [{m: v for m, v in ms.items() if ADVISOR and ADVISOR in m} if isinstance(ms := r.get("models"), dict) else None for r in runs]
+    if all(s for s in shares if s is not None): return [r["cost"] for r in runs]
+    return [r["cost"] - sum(v for v in (s or {}).values() if type(v) in (int, float) and 0 <= v <= r["cost"]) for r, s in zip(runs, shares)]
 
 crashed = lambda r: r.get("subtype") != "success" or bool(r.get("exit") or r.get("is_error"))  # a crash can still say success
 
@@ -122,9 +124,10 @@ for loop, rs in by_loop.items():
     gaps = [g for g in ((b - a).total_seconds() for a, b in zip(times, times[1:])) if g >= 60]  # repeats aren't a schedule
     if len(gaps) >= 3 and (now - times[-1]).total_seconds() > 2 * median(gaps):
         alerts[f"silent:{loop}"] = f"{loop} hasn't run since {times[-1]:%d %b %H:%M}; it usually runs every {median(gaps) / 3600:.0f}h."
-    costs = [own_cost(r) for r in claude[:-1] if r.get("cost")][-14:]
-    if len(costs) >= 5 and claude[-1].get("cost") and own_cost(claude[-1]) > max(3 * median(costs), *costs):
-        alerts[f"cost:{loop}"] = f"{loop}: last run cost ${own_cost(claude[-1]):.2f}, over 3x its usual ${median(costs):.2f}."
+    *costs, last = own_costs([r for r in claude if r.get("cost")][-15:]) or [0]
+    if len(costs) >= 5 and claude[-1].get("cost") and last > max(3 * median(costs), *costs):
+        whole = claude[-1]["cost"]
+        alerts[f"cost:{loop}"] = f"{loop}: last run cost ${last:.2f}{f' without its advisor (${whole:.2f} with it)' if last < whole else ''}, over 3x its usual ${median(costs):.2f}."
 
 guard = subprocess.run([str(Path(__file__).with_name("mission-guard")), "check"], capture_output=True, text=True)
 for item in re.split(r"\n(?=\S)", guard.stdout.strip()):
