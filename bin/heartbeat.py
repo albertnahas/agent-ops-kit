@@ -70,7 +70,7 @@ for r in runs:
 median = lambda xs: sorted(xs)[len(xs) // 2]
 
 def advisor():
-    """The advisorModel in Claude Code's settings, an alias or a model id, or None. $AGENT_OPS_ADVISOR overrides it."""
+    """The advisorModel in Claude Code's user settings, an alias or a model id, or None. $AGENT_OPS_ADVISOR overrides it."""
     if "AGENT_OPS_ADVISOR" in os.environ: return os.environ["AGENT_OPS_ADVISOR"] or None
     try: name = json.loads((Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json").read_text()).get("advisorModel")
     except (OSError, ValueError, AttributeError): return None
@@ -78,10 +78,10 @@ def advisor():
 
 ADVISOR = advisor()
 def own_cost(r):
-    """A run's cost without its advisor's share; all of it when the advisor's model is the only one the run used."""
+    """A run's cost without its advisor's share; all of it when under a tenth would be left, since then that model did the work."""
     ms = r.get("models") if isinstance(r.get("models"), dict) else {}
-    rest = [m for m in ms if not (ADVISOR and ADVISOR in m)]
-    return r["cost"] - sum(ms[m] for m in ms if m not in rest and isinstance(ms[m], (int, float))) if rest else r["cost"]
+    own = r["cost"] - sum(v for m, v in ms.items() if ADVISOR and ADVISOR in m and type(v) in (int, float) and 0 <= v <= r["cost"])
+    return own if own >= r["cost"] / 10 else r["cost"]
 
 crashed = lambda r: r.get("subtype") != "success" or bool(r.get("exit") or r.get("is_error"))  # a crash can still say success
 

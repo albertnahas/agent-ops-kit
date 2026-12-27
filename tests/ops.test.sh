@@ -4,7 +4,7 @@
 # Usage: tests/ops.test.sh   Needs bash, jq and python3. Writes only to a temp folder.
 set -uo pipefail
 cd "$(dirname "$0")/.."
-export AGENT_OPS_DIR=$(mktemp -d) AGENT_OPS_NOTIFY=true
+export AGENT_OPS_DIR=$(mktemp -d) AGENT_OPS_NOTIFY=true AGENT_OPS_ADVISOR=  # not the advisor of whoever runs this
 trap 'rm -rf "$AGENT_OPS_DIR"' EXIT
 fail=0
 expect() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fail=1; fi; }
@@ -115,13 +115,15 @@ run() { echo "{\"loop\":\"$1\",\"date\":\"$(day $2)\",\"subtype\":\"success\",\"
 { for d in 6 5 4 3 2 1; do run advised $d 1 '{"claude-opus-5-6":1}'; run worse $d 1 '{"claude-opus-5-6":1}'; run onlyfable $d 1 '{"claude-fable-5-2":1}'; done
   run advised 0 5 '{"claude-opus-5-6":1.5,"claude-fable-5-2":3.5}'; run worse 0 5 '{"claude-opus-5-6":4,"claude-fable-5-2":1}'; run onlyfable 0 5 '{"claude-fable-5-2":5}'
   for d in $(seq 40 15); do run grew $d 1 '{"claude-opus-5-6":1}'; done; for d in $(seq 14 1); do run grew $d 4 '{"claude-opus-5-6":4}'; done; run grew 0 5 '{"claude-opus-5-6":5}'
+  for d in 6 5 4 3 2 1; do run main $d 2.01 '{"claude-fable-5-2":2,"claude-haiku-5-5":0.01}'; run tiny $d 2 '{"claude-fable-5-2":1.999,"claude-haiku-5-5":0.001}'; run odd $d 1 '{"claude-opus-5-6":1}'; done
+  run main 0 20.01 '{"claude-fable-5-2":20,"claude-haiku-5-5":0.01}'; run tiny 0 2 '{"claude-fable-5-2":1.996,"claude-haiku-5-5":0.004}'; run odd 0 4.5 "{\"claude-opus-5-6\":4.5,\"claude-fable-5-2\":1$(printf '0%.0s' $(seq 400)),\"fable\":true}"
   for d in 8 7 6 5 4 2 1; do run mixed $d 1 '{"claude-opus-5-6":1}'; done; run mixed 3 6 '{"claude-opus-5-6":6}'; run mixed 0 5 '{"claude-opus-5-6":5}'; } > "$adv/runs.jsonl"
 o=$(AGENT_OPS_DIR=$adv AGENT_OPS_ADVISOR=fable bin/heartbeat.py | tail -1)
-expect "a run is costly on the loop's own spend: not on its advisor's, on a level it has held for 14 runs or on one it reached lately" "[ \"\$(jq -c '[.alerts[] | select(startswith(\"cost:\"))] | sort' <<<'$o')\" = '[\"cost:onlyfable\",\"cost:worse\"]' ]"
+expect "a run is costly on the loop's own spend: not on its advisor's, on a level it has held for 14 runs or on one it reached lately" "[ \"\$(jq -c '[.alerts[] | select(startswith(\"cost:\"))] | sort' <<<'$o')\" = '[\"cost:main\",\"cost:odd\",\"cost:onlyfable\",\"cost:worse\"]' ]"
 expect "the alert names the loop's own spend" "grep -q 'worse: last run cost \\\$4.00, over 3x its usual \\\$1.00' $adv/ALERTS.md"
 mkdir "$adv/claude"; echo '{"advisorModel":"fable"}' > "$adv/claude/settings.json"
-expect "the advisor is the one in Claude Code's settings" "! AGENT_OPS_DIR=$adv CLAUDE_CONFIG_DIR=$adv/claude bin/heartbeat.py | tail -1 | grep -q cost:advised"
-expect "with no advisor set, every model counts" "AGENT_OPS_DIR=$adv CLAUDE_CONFIG_DIR=$adv bin/heartbeat.py | tail -1 | grep -q cost:advised"
+expect "the advisor is the one in Claude Code's settings" "env -u AGENT_OPS_ADVISOR AGENT_OPS_DIR=$adv CLAUDE_CONFIG_DIR=$adv/claude bin/heartbeat.py | tail -1 | jq -e '.alerts | index(\"cost:worse\") and (index(\"cost:advised\") | not)' >/dev/null"
+expect "with no advisor set, every model counts" "env -u AGENT_OPS_ADVISOR AGENT_OPS_DIR=$adv CLAUDE_CONFIG_DIR=$adv bin/heartbeat.py | tail -1 | grep -q cost:advised"
 expect "heartbeat leaves the healthy loop alone" "! jq -e '.alerts | any(contains(\"good\"))' <<<'$out' >/dev/null"
 expect "heartbeat flags malformed ledger lines and keeps going" "jq -e '[.alerts[] | select(startswith(\"ledger:\"))] | length == 2' <<<'$out' >/dev/null"
 expect "heartbeat writes COSTS.md" "grep -q '| pricey | 7 | 0 | 0 | \\\$15.00' $AGENT_OPS_DIR/COSTS.md"
