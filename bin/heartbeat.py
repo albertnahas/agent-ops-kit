@@ -80,7 +80,8 @@ def advisor():
 ADVISOR = advisor()
 def own_costs(runs):
     """Each run's cost without its advisor's share. A loop's main model is in every run and an advisor only in some, so when
-    every run that logged its models used the advisor's, that model is the loop's own and nothing is left out."""
+    every run that logged its models used the advisor's, that model is the loop's own and nothing is left out.
+    A loop that runs on the advisor's model is misread for up to 15 runs after one of its runs used another."""
     shares = [{m: v for m, v in ms.items() if ADVISOR and ADVISOR in m} if isinstance(ms := r.get("models"), dict) else None for r in runs]
     if all(s for s in shares if s is not None): return [r["cost"] for r in runs]
     return [r["cost"] - sum(v for v in (s or {}).values() if type(v) in (int, float) and 0 <= v <= r["cost"]) for r, s in zip(runs, shares)]
